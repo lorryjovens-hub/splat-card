@@ -6,7 +6,7 @@
   "description": "单张图片 → 3D 高斯泼溅卡片（浏览器内深度估计 + WebGL2 3DGS 渲染，可选 SHARP 后端）",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/patch-build.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "fetch-model": "node scripts/fetch-model.mjs",

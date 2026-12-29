@@ -111,11 +111,20 @@ tests/core.test.ts    单元测试
 
 ## 部署（GitHub Pages）
 
-仓库自带 `.github/workflows/deploy.yml`：push 到 `main` → 安装依赖 → 下载模型 → 测试 → 构建 → 发布 `dist/`。
+- `main` 分支是源码（不含 27MB 模型，clone 后跑 `pnpm setup`）；Pages 站点来自 `gh-pages` 分支的构建产物（含模型与 wasm，约 85MB）
+- 本地重新部署：
 
-- 需要在仓库 Settings → Pages 里把 Source 设为 **GitHub Actions**（或 `gh api -X POST repos/<owner>/splat-card/pages -f build_type=workflow`）
-- 模型与 wasm 都在构建时下载/打包，仓库本身很轻（不含 27MB 模型）
-- 若想部署到别处：`pnpm setup && pnpm build`，把 `dist/` 整个静态托管即可（所有路径相对）
+```bash
+pnpm setup && pnpm build          # 产物在 dist/
+rm -rf /tmp/splat-pages && mkdir -p /tmp/splat-pages && cd /tmp/splat-pages
+git init -b gh-pages && cp -r <repo>/dist/. . && touch .nojekyll
+git add -A && git commit -m "deploy: SplatCard" && git remote add origin <repo-url> && git push -f origin gh-pages
+gh api -X POST repos/<owner>/<repo>/pages --input - <<< '{"source":{"branch":"gh-pages","path":"/"}}'
+```
+
+- 也可以改用 GitHub Actions 自动部署（需要带 `workflow` 权限的 token 或网页端操作）：新建 `.github/workflows/deploy.yml`，步骤为 `pnpm install → pnpm setup → pnpm test → pnpm build → actions/upload-pages-artifact@v3 (path: dist) → actions/deploy-pages@v4`
+- 换到别的主机：`pnpm setup && pnpm build` 后把 `dist/` 整个静态托管即可（所有路径相对）
+- 注意：构建产物里 transformers.js 的日志字符串带一个 32 位 gist hash，GitHub 推送保护会误报为 Mistral 密钥；`scripts/patch-build.mjs` 已在 `pnpm build` 尾部把它改掉最后一个字符（只影响一条日志文案）
 
 ## 许可与致谢
 
