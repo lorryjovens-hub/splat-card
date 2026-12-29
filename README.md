@@ -19,6 +19,15 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## v5：直接集成 Mineradio 原生舞台（iframe + 桥接）
+
+- **舞台（#/stage，侧栏/底栏「舞台」）**：整页嵌入 Mineradio 的真实前端（其 `public/` 原样放在 `public/mineradio/`，Three.js 粒子/歌词舞台/3D 歌单架/视觉预设全部保留），不再是我们自己仿的样式
+- **桥接面板**（`public/mineradio/splatbridge.js` / `.css`，浮在舞台左上角）：上传图片 / AI 作画（Pollinations 免费）/ **转成 3D 卡片** → postMessage 给主应用 → 主应用跑深度+3DGS → 回传 3D 快照 PNG，在 Mineradio 舞台中央显示，同时把原图设为舞台模糊背景；显示 `SplatCard × Mineradio 舞台` 面板（可收起）
+- **主应用侧**（`src/main.ts`）：`stage-overlay` 固定层 + iframe；`view=stage` 时底层保留创作页（保证 3D 画布有尺寸可 `viewer.captureBlob()` 截图）；退出按钮回创作页
+- **许可**：Mineradio 为 GPL-3.0，因此本仓库整体改为 GPL-3.0（`LICENSE` 为 GPL-3.0 全文），`public/mineradio/LICENSE`、`NOTICE.md` 保留原项目声明与来源；完整源码公开在 GitHub
+- 说明：Mineradio 的粒子/歌词舞台为本地渲染；它的搜歌/在线音源依赖它自己的服务器/ Electron 代理，在纯网页 iframe 里未必可用（待真机确认）；我们的 AI 配乐 HUD、AI 作画、3D 卡片走桥接面板
+- 详见 [`docs/V5_STAGE.md`](docs/V5_STAGE.md)
+
 ## v4：歌词舞台（播放态全屏沉浸）+ 3D 歌单架
 
 - **歌词舞台**：点「▶ 配乐」或从歌单架播放后进入**播放态**——隐藏侧栏/顶栏/面板/工具栏，舞台全屏；左侧竖排歌词（本地 AI 歌词生成器 `src/lyrics.ts`，按风格 + 标题/提示词确定性生成 8 行，跟随配乐节拍逐行切换、当前行放大发光、逐字点亮、相邻行模糊），左上显示曲名/风格，下方保留配乐 HUD 可暂停退出
@@ -207,6 +216,7 @@ docs/GESTURE.md       隔空手势集成说明（PinchDrop 灵感 / MediaPipe / 
 docs/PLAYS.md         6 个新玩法说明（点云捏取 / 一图三时 / 活卡片 / 雪景球 / 徽章 / AR）
 docs/V2.md            v2 说明（AI 生图、世界模型调研与接法、社区、多页架构）
 docs/MINERADIO_ANALYSIS.md  Mineradio UI/动效/粒子分析与借鉴方式
+docs/V5_STAGE.md      v5 Mineradio 舞台集成说明（iframe / 桥接协议 / 面板功能 / 许可）
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
 scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public/models/mediapipe
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
@@ -216,6 +226,7 @@ scripts/pinchtake-e2e.mjs 照片浮层 → 跳过 → 展开 3D 的 UI 烟测
 scripts/bloom-e2e.mjs   生成成功粒子特效动画烟测
 scripts/features-e2e.mjs  新玩法 UI 烟测（时间/氛围/雪景球/徽章/短片/AR 按钮）
 scripts/v2-e2e.mjs     v2 端到端（AI 生图→3D、世界模型 mock、社区发布/点赞/评论/重播、多页路由、手机底栏）
+scripts/stage-e2e.mjs  Mineradio 舞台集成烟测（iframe 加载、桥接面板、发图→3D 快照回传、退出）
 tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
 tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
 tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）

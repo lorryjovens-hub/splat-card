@@ -933,7 +933,7 @@ async function toggleGesture(): Promise<void> {
 }
 
 // ---------- 多视图路由（#/create #/community #/me #/settings） ----------
-type ViewName = 'create' | 'community' | 'shelf' | 'me' | 'settings';
+type ViewName = 'create' | 'community' | 'shelf' | 'stage' | 'me' | 'settings';
 
 function renderMe(): void {
   const body = document.getElementById('me-account-body');
@@ -973,7 +973,13 @@ function renderMe(): void {
 }
 
 function showView(v: ViewName): void {
-  for (const sec of document.querySelectorAll<HTMLElement>('[data-view]')) sec.hidden = sec.dataset.view !== v;
+  // 舞台是覆盖层：底层保留创作页可见，保证 3D 画布有尺寸可截图
+  const keepCreate = v === 'stage';
+  for (const sec of document.querySelectorAll<HTMLElement>('[data-view]')) {
+    const k = sec.dataset.view;
+    if (k === 'stage') sec.hidden = !keepCreate;
+    else sec.hidden = keepCreate ? k !== 'create' : k !== v;
+  }
   for (const a of document.querySelectorAll<HTMLElement>('[data-nav]')) a.classList.toggle('on', a.dataset.nav === v);
   if (v !== 'create') window.scrollTo({ top: 0 });
   if (v === 'community') void loadCommunity();
@@ -985,7 +991,7 @@ function showView(v: ViewName): void {
 function router(): void {
   const h = location.hash.replace(/^#\/?/, '');
   const v: ViewName =
-    h === 'community' ? 'community' : h === 'shelf' ? 'shelf' : h === 'me' ? 'me' : h === 'settings' ? 'settings' : 'create';
+    h === 'community' ? 'community' : h === 'shelf' ? 'shelf' : h === 'stage' ? 'stage' : h === 'me' ? 'me' : h === 'settings' ? 'settings' : 'create';
   showView(v);
 }
 
@@ -1565,6 +1571,61 @@ async function playShelfItem(item: ShelfItem): Promise<void> {
   }
 }
 
+// ---------- Mineradio 舞台桥接（iframe + postMessage） ----------
+function stageFrameWin(): Window | null {
+  const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
+  return f?.contentWindow ?? null;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, b64] = dataUrl.split(',');
+  const mime = /data:([^;]+);/.exec(head)?.[1] || 'image/jpeg';
+  const bin = atob(b64 || '');
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+function blobToDataUrl(b: Blob): Promise<string> {
+  return new Promise((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result));
+    fr.readAsDataURL(b);
+  });
+}
+
+async function capture3dPng(): Promise<string> {
+  try {
+    const blob = await viewer.captureBlob();
+    if (!blob) return '';
+    return await blobToDataUrl(blob);
+  } catch {
+    return '';
+  }
+}
+
+async function sendStageState(): Promise<void> {
+  const win = stageFrameWin();
+  if (!win) return;
+  let img: string | null = null;
+  try {
+    const u = await currentImageDataUrls();
+    img = u?.image ?? null;
+  } catch {}
+  win.postMessage({ source: 'splatcard-host', type: 'splat-state', image: img, title: lastName }, '*');
+}
+
+async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: string): Promise<void> {
+  try {
+    if (prompt) lastPrompt = prompt;
+    await processBlob(dataUrlToBlob(dataUrl), `${title || 'stage'}.jpg`);
+    const png = await capture3dPng();
+    stageFrameWin()?.postMessage({ source: 'splatcard-host', type: 'splat-3d', png, title: lastName }, '*');
+  } catch (err) {
+    showNotice(`舞台生成失败：${(err as Error).message}`);
+  }
+}
+
 async function boot(): Promise<void> {
   // 账号 UI 不依赖 WebGL：即使设备不支持 3D 渲染，登录/账号面板也要可用
   wireLaap();
@@ -1724,6 +1785,19 @@ async function boot(): Promise<void> {
   });
   const viz = new SpectrumRing($<HTMLCanvasElement>('viz-canvas'), () => music.freqData(), () => music.isPlaying);
   viz.start();
+  $('btn-stage-exit').addEventListener('click', () => {
+    location.hash = '#/create';
+    showView('create');
+  });
+  window.addEventListener('message', (ev) => {
+    const m = ev.data as { source?: string; type?: string; image?: string; title?: string; prompt?: string } | null;
+    if (!m || m.source !== 'splatcard') return;
+    if (m.type === 'splat-ready') {
+      void sendStageState();
+    } else if ((m.type === 'splat-image' || m.type === 'splat-generate') && m.image) {
+      void stageGenerateFromImage(m.image, m.title || 'splatcard', m.prompt);
+    }
+  });
   $('btn-shelf-refresh').addEventListener('click', () => void renderShelf());
   $('btn-shelf-play').addEventListener('click', () => {
     const it = shelf?.current;
