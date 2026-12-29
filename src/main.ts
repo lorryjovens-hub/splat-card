@@ -982,13 +982,16 @@ function showView(v: ViewName): void {
   }
   for (const a of document.querySelectorAll<HTMLElement>('[data-nav]')) a.classList.toggle('on', a.dataset.nav === v);
   if (v === 'stage') {
+    prepareStageFrame();
+    const loading = document.getElementById('stage-loading');
+    if (loading) loading.hidden = false;
     let tries = 0;
     const t = window.setInterval(() => {
-      if (adoptCanvasIntoStage() || ++tries > 25) window.clearInterval(t);
-    }, 120);
-    window.setTimeout(() => { void sendStageState(); }, 700);
+      if (adoptCanvasIntoStage() || ++tries > 120) window.clearInterval(t);
+    }, 150);
   } else {
     releaseCanvasFromStage();
+    unloadStageFrame();
   }
   if (v !== 'create') window.scrollTo({ top: 0 });
   if (v === 'community') void loadCommunity();
@@ -1587,11 +1590,33 @@ function stageFrameWin(): Window | null {
 }
 
 let stageCanvasHome: HTMLElement | null = null;
-/** 把主应用的 WebGL 3D 画布真正搬进 Mineradio 舞台（iframe 文档内），实时渲染在高斯卡片层 */
+
+/** 舞台 iframe 懒加载：进入舞台才加载 Mineradio，避免它的多个 WebGL 画布在主应用启动时抢光手机上下文 */
+function prepareStageFrame(): void {
+  const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
+  if (!f) return;
+  const want = f.dataset.src || './mineradio/index.html?sc=1';
+  const cur = f.getAttribute('src');
+  if (!cur || cur === 'about:blank') f.setAttribute('src', want);
+}
+
+/** 离开舞台：先搬回画布，再把 iframe 置空释放 Mineradio 的 WebGL 上下文 */
+function unloadStageFrame(): void {
+  const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
+  if (!f) return;
+  const cur = f.getAttribute('src') || '';
+  if (cur && cur !== 'about:blank') f.setAttribute('src', 'about:blank');
+  const loading = document.getElementById('stage-loading');
+  if (loading) loading.hidden = false;
+}
+
+/** 把主应用的 WebGL 3D 画布真正搬进 Mineradio 舞台（iframe 文档内），实时渲染在高斯卡片层。
+ *  只在该 iframe 真正加载了 Mineradio 页面之后才接管，避免被导航冲掉。 */
 function adoptCanvasIntoStage(): boolean {
   const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
   const doc = f?.contentDocument;
   if (!doc || !doc.body) return false;
+  if (!doc.URL.includes('/mineradio/')) return false;
   if (canvas.ownerDocument === doc) return true;
   if (!stageCanvasHome) stageCanvasHome = canvas.parentElement;
   doc.body.appendChild(canvas);
@@ -1819,6 +1844,15 @@ async function boot(): Promise<void> {
     location.hash = '#/create';
     showView('create');
   });
+  $('stage-frame').addEventListener('load', () => {
+    const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
+    const open = !(document.querySelector('[data-view="stage"]') as HTMLElement | null)?.hidden;
+    if (!f || !open || !(f.getAttribute('src') || '').includes('mineradio')) return;
+    const loading = document.getElementById('stage-loading');
+    if (loading) loading.hidden = true;
+    adoptCanvasIntoStage();
+    window.setTimeout(() => { void sendStageState(); }, 300);
+  });
   window.addEventListener('message', (ev) => {
     const m = ev.data as {
       source?: string; type?: string; image?: string; title?: string; prompt?: string;
@@ -1826,6 +1860,8 @@ async function boot(): Promise<void> {
     } | null;
     if (!m || m.source !== 'splatcard') return;
     if (m.type === 'splat-ready') {
+      const loading = document.getElementById('stage-loading');
+      if (loading) loading.hidden = true;
       adoptCanvasIntoStage();
       void sendStageState();
     } else if ((m.type === 'splat-image' || m.type === 'splat-generate') && m.image) {

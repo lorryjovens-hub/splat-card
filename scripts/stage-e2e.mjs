@@ -14,8 +14,13 @@ try {
   await page.waitForFunction(() => (document.getElementById('stat-count')?.textContent || '0') !== '0' && document.getElementById('overlay').hidden, null, { timeout: 90000 });
   console.log('host ready:', await page.textContent('#stat-count'));
   await page.evaluate(() => { location.hash = '#/stage'; });
-  await page.waitForFunction(() => document.getElementById('stage-frame') && document.querySelector('[data-view="stage"]')?.hidden === false, null, { timeout: 10000 });
-  const frame = page.frame({ url: /mineradio\/index\.html/ });
+  await page.waitForFunction(() => {
+    const f = document.getElementById('stage-frame');
+    return f && (f.getAttribute('src') || '').includes('mineradio') && f.contentDocument && f.contentDocument.URL.includes('/mineradio/');
+  }, null, { timeout: 30000 });
+  console.log('iframe lazy-loaded on entering stage: true');
+  const frame = page.frames().find((fr) => fr.url().includes('/mineradio/index.html'));
+  if (!frame) throw new Error('mineradio frame missing');
   await frame.waitForSelector('#fx-panel', { state: 'attached', timeout: 30000 });
   await frame.waitForSelector('#splatbridge-panel', { state: 'attached', timeout: 15000 });
   console.log('mineradio frame + bridge panel loaded:', await frame.evaluate(() => ({ title: document.title, panel: !!document.getElementById('splatbridge-panel'), embedded: !!document.querySelector('#fx-panel #splatbridge-panel'), canvas: document.querySelectorAll('canvas').length })));
@@ -41,7 +46,7 @@ try {
   console.log('3d snapshot back in stage:', st);
   await page.click('#btn-stage-exit');
   await page.waitForFunction(() => document.querySelector('[data-view="stage"]')?.hidden === true && document.querySelector('[data-view="create"]')?.hidden === false, null, { timeout: 5000 });
-  console.log('exit stage ok; canvas back home:', await page.evaluate(() => !!document.querySelector('.stage #canvas')));
+  console.log('exit stage ok; canvas back home:', await page.evaluate(() => !!document.querySelector('.stage #canvas')), '| iframe unloaded:', await page.evaluate(() => (document.getElementById('stage-frame').getAttribute('src') || '') === 'about:blank'));
 } catch (err) {
   failed = true;
   console.error('STAGE E2E FAILED:', err);

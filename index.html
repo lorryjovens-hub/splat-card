@@ -333,7 +333,8 @@
     </div>
 
     <section class="view stage-overlay" data-view="stage" hidden>
-      <iframe id="stage-frame" class="stage-frame" title="Mineradio 舞台（SplatCard 集成）" src="./mineradio/index.html?sc=1"></iframe>
+      <iframe id="stage-frame" class="stage-frame" title="Mineradio 舞台（SplatCard 集成）" data-src="./mineradio/index.html?sc=1"></iframe>
+      <div class="stage-loading" id="stage-loading"><div class="stage-loading-card"><div class="spinner"></div><div>正在载入 Mineradio 舞台…<br/><span>首次要加载它的几十个脚本与资源，稍等几秒</span></div></div></div>
       <button id="btn-stage-exit" class="btn primary stage-exit" type="button">← 退出舞台</button>
     </section>
 
