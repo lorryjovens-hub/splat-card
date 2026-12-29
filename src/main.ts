@@ -13,6 +13,13 @@ import { identityBase, laapLogin, laapLogout, restoreSession, type LaapSession }
 import { HandController } from './gesture';
 import { createPinchFx, stageRectOf } from './pinchtake';
 import { SplatViewer, type TimeOfDay } from './viewer';
+import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
+import { detectWorld, runWorld } from './world';
+import {
+  addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
+  listComments, listPosts, setCommunityBase, toggleLike,
+  type CommunityComment, type CommunityPost,
+} from './community';
 import { AmbientLayer, AMBIENT_LABELS, type AmbientMode } from './ambient';
 import { SnowGlobe } from './snowglobe';
 import { loadBadges, saveBadge, deleteBadge, type Badge } from './badges';
@@ -30,7 +37,7 @@ const QUALITIES: Record<string, Quality> = {
   fine: { label: '精细', maxSide: 1024, stride: 2 },
 };
 
-type Engine = 'browser' | 'sharp';
+type Engine = 'browser' | 'sharp' | 'world';
 
 const IS_MOBILE = navigator.maxTouchPoints > 0 || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
@@ -56,8 +63,9 @@ let viewer!: SplatViewer;
 
 const qParam = params.get('quality');
 let qualityKey: string = qParam && QUALITIES[qParam] ? qParam : IS_MOBILE ? 'fast' : 'standard';
-let engine: Engine = params.get('engine') === 'sharp' ? 'sharp' : 'browser';
+let engine: Engine = params.get('engine') === 'sharp' ? 'sharp' : params.get('engine') === 'world' ? 'world' : 'browser';
 let sharpOk = false;
+let worldOk = false;
 let depthScale = 0.32;
 let autoOn = !params.has('still');
 const forceFallback = params.has('fallback');
@@ -149,6 +157,7 @@ function updateEngineUI(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
     b.classList.toggle('on', b.dataset.e === engine);
   }
+  $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : '浏览器深度';
 }
 
 function onDepthProgress(p: DepthProgress, myToken: number): void {
@@ -210,6 +219,13 @@ async function processBlob(file: Blob, name: string): Promise<void> {
       g = await runSharp(file, `${lastName}.jpg`, baseUrl);
       if (my !== token) return;
       engineLabel = 'SHARP 后端';
+      currentDepth = null;
+    } else if (engine === 'world' && worldOk) {
+      showOverlay('世界模型正在重建 3D…', '由后端生成 3DGS（WorldMirror / SHARP / 自配命令）');
+      await nextFrame();
+      g = await runWorld(file, baseUrl);
+      if (my !== token) return;
+      engineLabel = '世界模型';
       currentDepth = null;
     } else {
       showOverlay('正在估计深度…', '首次需要加载约 27MB 的深度模型', 0);
@@ -358,6 +374,7 @@ window.addEventListener('paste', (e) => {
 
 // ---------- LAAP account ----------
 function renderAccountButton(): void {
+  if (document.getElementById('me-account-body')) renderMe();
   const text = $('laap-account-text');
   const btn = $('laap-account-btn');
   const user = laapSession?.user;
@@ -908,6 +925,418 @@ async function toggleGesture(): Promise<void> {
   }
 }
 
+// ---------- 多视图路由（#/create #/community #/me #/settings） ----------
+type ViewName = 'create' | 'community' | 'me' | 'settings';
+
+function renderMe(): void {
+  const body = document.getElementById('me-account-body');
+  if (!body) return;
+  const u = laapSession?.user;
+  if (u) {
+    body.textContent = `${u.username ?? '—'}${u.laaper_id ? ' · ' + u.laaper_id : ''}${u.email ? ' · ' + u.email : ''} · 身体 ${u.body_count ?? 0} 具`;
+    $('me-login-btn').textContent = '账号管理';
+  } else {
+    body.textContent = '未登录 · 登录后可发布社区作品、显示 LAAPer 身份';
+    $('me-login-btn').textContent = '登录 LAAP';
+  }
+  badges = loadBadges();
+  $('me-badges-count').textContent = `${badges.length} 枚`;
+  const grid = $('me-badges-grid');
+  grid.innerHTML = '';
+  if (!badges.length) {
+    const d = document.createElement('div');
+    d.className = 'badge-empty';
+    d.textContent = '还没有徽章，去创作页收一枚吧';
+    grid.appendChild(d);
+    return;
+  }
+  for (const b of badges) {
+    const item = document.createElement('div');
+    item.className = 'badge-item';
+    const img = document.createElement('img');
+    img.src = b.thumb;
+    img.alt = b.title;
+    const tt = document.createElement('div');
+    tt.className = 'badge-title';
+    tt.textContent = b.title;
+    item.append(img, tt);
+    item.addEventListener('click', () => void loadBadge(b));
+    grid.appendChild(item);
+  }
+}
+
+function showView(v: ViewName): void {
+  for (const sec of document.querySelectorAll<HTMLElement>('[data-view]')) sec.hidden = sec.dataset.view !== v;
+  for (const a of document.querySelectorAll<HTMLElement>('[data-nav]')) a.classList.toggle('on', a.dataset.nav === v);
+  if (v !== 'create') window.scrollTo({ top: 0 });
+  if (v === 'community') void loadCommunity();
+  if (v === 'me') renderMe();
+  if (v === 'settings') syncSettingsUI();
+}
+
+function router(): void {
+  const h = location.hash.replace(/^#\/?/, '');
+  const v: ViewName = h === 'community' ? 'community' : h === 'me' ? 'me' : h === 'settings' ? 'settings' : 'create';
+  showView(v);
+}
+
+// ---------- AI 生图 → 3D ----------
+let imageGen: ImageGenSettings = loadImageGen();
+let lastPrompt = '';
+let aiBusy = false;
+
+function syncSettingsUI(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-ig-provider button')) {
+    b.classList.toggle('on', b.dataset.p === imageGen.provider);
+  }
+  const ep = document.getElementById('ig-endpoint') as HTMLInputElement | null;
+  const md = document.getElementById('ig-model') as HTMLInputElement | null;
+  const ky = document.getElementById('ig-key') as HTMLInputElement | null;
+  if (ep) ep.value = imageGen.endpoint;
+  if (md) md.value = imageGen.model;
+  if (ky) ky.value = imageGen.apiKey;
+  $('ig-val').textContent = IMAGE_PROVIDER_LABELS[imageGen.provider];
+  $('ig-mode').textContent = IMAGE_PROVIDER_LABELS[imageGen.provider];
+  const cb = document.getElementById('comm-base') as HTMLInputElement | null;
+  if (cb) cb.value = (() => { try { return localStorage.getItem('splatcard.community') || ''; } catch { return ''; } })();
+  $('comm-cfg-val').textContent = communityBase();
+}
+
+async function aiGenerate(): Promise<void> {
+  if (aiBusy) return;
+  const prompt = $<HTMLTextAreaElement>('ai-prompt').value.trim();
+  if (!prompt) {
+    showNotice('先写一句画面描述');
+    return;
+  }
+  const aspect = document.querySelector<HTMLButtonElement>('#seg-aspect button.on')?.dataset.a || '4:3';
+  aiBusy = true;
+  const btn = $<HTMLButtonElement>('btn-ai-gen');
+  btn.disabled = true;
+  btn.textContent = 'AI 作画中…';
+  $('ai-status').textContent = '正在生成图片…';
+  try {
+    const { blob, provider } = await generateImage(prompt, aspect, imageGen);
+    lastPrompt = prompt;
+    const title = prompt.slice(0, 24).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'ai-card';
+    $('ai-status').textContent = provider === 'pollinations' ? '已生成（Pollinations 免费）· 正在转 3D' : '已生成 · 正在转 3D';
+    await processBlob(blob, title);
+    $('ai-status').textContent = '已变成 3D 卡片，可继续捏/转/发布';
+  } catch (err) {
+    $('ai-status').textContent = (err as Error).message;
+    showNotice(`AI 生图失败：${(err as Error).message}`);
+  } finally {
+    aiBusy = false;
+    btn.disabled = false;
+    btn.textContent = 'AI 生成并变 3D';
+  }
+}
+
+// ---------- 社区 ----------
+let communitySort: 'new' | 'hot' = 'new';
+let communityPosts: CommunityPost[] = [];
+let communityDetail: CommunityPost | null = null;
+let communityComments: CommunityComment[] = [];
+let communityOk = false;
+
+function commToken(): string | null {
+  return laapSession?.accessToken ?? null;
+}
+
+async function currentImageDataUrls(): Promise<{ image: string; thumb: string } | null> {
+  if (!lastFile) return null;
+  const bmp = await createImageBitmap(lastFile).catch(() => null);
+  if (!bmp) return null;
+  const sc = Math.min(1, 768 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * sc));
+  const h = Math.max(1, Math.round(bmp.height * sc));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d')!.drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  const ts = Math.min(1, 320 / Math.max(w, h));
+  const tc = document.createElement('canvas');
+  tc.width = Math.max(1, Math.round(w * ts));
+  tc.height = Math.max(1, Math.round(h * ts));
+  tc.getContext('2d')!.drawImage(c, 0, 0, tc.width, tc.height);
+  return { image: c.toDataURL('image/jpeg', 0.82), thumb: tc.toDataURL('image/jpeg', 0.7) };
+}
+
+function renderCommunityFeed(): void {
+  const feed = $('comm-feed');
+  feed.innerHTML = '';
+  if (!communityPosts.length) {
+    const d = document.createElement('div');
+    d.className = 'badge-empty';
+    d.textContent = communityOk ? '还没有作品，来发布第一张吧。' : '社区后端未连接（本地开发先启动 server/community_server.py）。';
+    feed.appendChild(d);
+    return;
+  }
+  const base = communityBase();
+  for (const post of communityPosts) {
+    const card = document.createElement('article');
+    card.className = 'comm-card';
+    const img = document.createElement('img');
+    img.src = assetUrl(post.thumb_url || post.image_url, base);
+    img.alt = post.title;
+    img.loading = 'lazy';
+    img.addEventListener('click', () => void openPostDetail(post));
+    const body = document.createElement('div');
+    body.className = 'comm-card-body';
+    const title = document.createElement('div');
+    title.className = 'comm-card-title';
+    title.textContent = post.title;
+    const by = document.createElement('div');
+    by.className = 'comm-card-by';
+    by.textContent = `${post.author.name}${post.author.laaper_id ? ' · ' + post.author.laaper_id : ''} · ${new Date(post.created_at).toLocaleDateString()}`;
+    const actions = document.createElement('div');
+    actions.className = 'comm-card-actions';
+    const like = document.createElement('button');
+    like.type = 'button';
+    like.className = 'btn comm-like' + (post.liked ? ' on' : '');
+    like.textContent = `♥ ${post.likes}`;
+    like.addEventListener('click', () => void likePost(post));
+    const cmt = document.createElement('button');
+    cmt.type = 'button';
+    cmt.className = 'btn';
+    cmt.textContent = `评论 ${post.comments}`;
+    cmt.addEventListener('click', () => void openPostDetail(post));
+    const replay = document.createElement('button');
+    replay.type = 'button';
+    replay.className = 'btn';
+    replay.textContent = '重播 3D';
+    replay.addEventListener('click', () => void replayPost(post));
+    actions.append(like, cmt, replay);
+    if (post.mine) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn';
+      del.textContent = '删除';
+      del.addEventListener('click', () => void removePost(post));
+      actions.append(del);
+    }
+    body.append(title, by, actions);
+    card.append(img, body);
+    feed.appendChild(card);
+  }
+}
+
+async function loadCommunity(): Promise<void> {
+  const base = communityBase();
+  const status = $('comm-status');
+  if (!status) return;
+  status.textContent = '加载中…';
+  $('comm-backend-note').textContent = `后端：${base}`;
+  try {
+    const h = await communityHealth(base);
+    communityOk = true;
+    status.textContent = `已连接社区（${h.posts ?? 0} 件作品${h.mockAuth ? ' · 体验模式' : ''}）`;
+  } catch (err) {
+    communityOk = false;
+    status.textContent = `社区后端未连接：${(err as Error).message}`;
+  }
+  try {
+    communityPosts = await listPosts(base, communitySort, commToken());
+    if (communityOk) status.textContent = `已连接社区 · ${communityPosts.length} 件作品`;
+  } catch (err) {
+    communityPosts = [];
+    if (communityOk) status.textContent = `加载失败：${(err as Error).message}`;
+  }
+  renderCommunityFeed();
+  const note = $('comm-publish-note');
+  if (note) {
+    note.textContent = laapSession ? `将以 ${laapSession.user?.username ?? 'LAAP 用户'} 发布创作页的当前卡片` : '发布需要先登录 LAAP 账号（右上角「登录」）';
+  }
+}
+
+async function likePost(post: CommunityPost): Promise<void> {
+  const token = commToken();
+  if (!token) {
+    showNotice('登录 LAAP 账号后才能点赞');
+    openLaapModal();
+    return;
+  }
+  try {
+    const r = await toggleLike(communityBase(), token, post.id);
+    post.likes = r.likes;
+    post.liked = r.liked;
+    renderCommunityFeed();
+    if (communityDetail?.id === post.id) {
+      communityDetail.liked = r.liked;
+      communityDetail.likes = r.likes;
+      renderDetailMeta();
+    }
+  } catch (err) {
+    showNotice((err as Error).message);
+  }
+}
+
+async function publishToCommunity(): Promise<void> {
+  const token = commToken();
+  if (!token) {
+    showNotice('发布作品需要先登录 LAAP 账号');
+    openLaapModal();
+    return;
+  }
+  if (!lastFile || !current) {
+    showNotice('先在创作页生成一张卡片');
+    return;
+  }
+  const images = await currentImageDataUrls();
+  if (!images) {
+    showNotice('读取当前图片失败');
+    return;
+  }
+  const title = ($<HTMLInputElement>('comm-title').value || lastName).trim().slice(0, 60);
+  const desc = $<HTMLTextAreaElement>('comm-desc').value.trim();
+  try {
+    await createPost(communityBase(), token, {
+      title,
+      description: desc,
+      prompt: lastPrompt,
+      image: images.image,
+      thumb: images.thumb,
+      meta: { engine, count: current.count, timeOfDay, ambient: ambientMode, depthScale, quality: qualityKey },
+    });
+    $<HTMLInputElement>('comm-title').value = '';
+    $<HTMLTextAreaElement>('comm-desc').value = '';
+    showNotice('已发布到社区');
+    await loadCommunity();
+  } catch (err) {
+    showNotice(`发布失败：${(err as Error).message}`);
+  }
+}
+
+function renderDetailMeta(): void {
+  const body = $('comm-detail-body');
+  const post = communityDetail;
+  if (!body || !post) return;
+  const base = communityBase();
+  const img = document.createElement('img');
+  img.src = assetUrl(post.image_url, base);
+  img.alt = post.title;
+  const meta = document.createElement('div');
+  meta.className = 'comm-detail-meta';
+  const h = document.createElement('h3');
+  h.textContent = post.title;
+  h.style.margin = '0';
+  const by = document.createElement('div');
+  by.className = 'comm-card-by';
+  by.textContent = `${post.author.name}${post.author.laaper_id ? ' · ' + post.author.laaper_id : ''} · ${new Date(post.created_at).toLocaleString()}`;
+  const desc = document.createElement('div');
+  desc.textContent = post.description || '';
+  const prompt = document.createElement('div');
+  prompt.className = 'comm-card-by';
+  prompt.textContent = post.prompt ? `提示词：${post.prompt}` : '';
+  const acts = document.createElement('div');
+  acts.className = 'comm-card-actions';
+  const like = document.createElement('button');
+  like.type = 'button';
+  like.className = 'btn comm-like' + (post.liked ? ' on' : '');
+  like.textContent = `♥ ${post.likes}`;
+  like.addEventListener('click', () => void likePost(post));
+  const replay = document.createElement('button');
+  replay.type = 'button';
+  replay.className = 'btn primary';
+  replay.textContent = '重播这个 3D';
+  replay.addEventListener('click', () => void replayPost(post));
+  acts.append(like, replay);
+  meta.append(h, by, desc, prompt, acts);
+  body.replaceChildren(img, meta);
+}
+
+function renderComments(): void {
+  const list = $('comm-comments');
+  list.innerHTML = '';
+  if (!communityComments.length) {
+    const d = document.createElement('div');
+    d.className = 'comm-card-by';
+    d.textContent = '还没有评论，来说第一句。';
+    list.appendChild(d);
+    return;
+  }
+  for (const c of communityComments) {
+    const div = document.createElement('div');
+    div.className = 'comm-comment';
+    const b = document.createElement('b');
+    b.textContent = c.author.name;
+    const t = document.createElement('span');
+    t.textContent = c.text;
+    div.append(b, t);
+    list.appendChild(div);
+  }
+}
+
+async function openPostDetail(post: CommunityPost): Promise<void> {
+  communityDetail = post;
+  $('comm-detail').hidden = false;
+  renderDetailMeta();
+  communityComments = [];
+  renderComments();
+  try {
+    communityComments = await listComments(communityBase(), post.id, commToken());
+    renderComments();
+  } catch (err) {
+    showNotice(`评论加载失败：${(err as Error).message}`);
+  }
+}
+
+async function sendComment(): Promise<void> {
+  const token = commToken();
+  if (!token) {
+    showNotice('登录 LAAP 账号后才能评论');
+    openLaapModal();
+    return;
+  }
+  if (!communityDetail) return;
+  const input = $<HTMLInputElement>('comm-comment-input');
+  const text = input.value.trim();
+  if (!text) return;
+  try {
+    const c = await addComment(communityBase(), token, communityDetail.id, text);
+    communityComments.push(c);
+    input.value = '';
+    communityDetail.comments++;
+    renderComments();
+  } catch (err) {
+    showNotice(`评论失败：${(err as Error).message}`);
+  }
+}
+
+async function removePost(post: CommunityPost): Promise<void> {
+  const token = commToken();
+  if (!token) return;
+  try {
+    await deletePost(communityBase(), token, post.id);
+    showNotice('已删除作品');
+    await loadCommunity();
+  } catch (err) {
+    showNotice(`删除失败：${(err as Error).message}`);
+  }
+}
+
+async function replayPost(post: CommunityPost): Promise<void> {
+  try {
+    const res = await fetch(assetUrl(post.image_url, communityBase()));
+    if (!res.ok) throw new Error(`图片下载失败 HTTP ${res.status}`);
+    const blob = await res.blob();
+    $('comm-detail').hidden = true;
+    communityDetail = null;
+    location.hash = '#/create';
+    showView('create');
+    const m = post.meta || {};
+    const td = m.timeOfDay as string | undefined;
+    if (td === 'dawn' || td === 'noon' || td === 'night') setTimeOfDay(td);
+    const am = m.ambient as AmbientMode | undefined;
+    if (am && AMBIENT_LABELS[am]) setAmbient(am);
+    lastPrompt = post.prompt || '';
+    await processBlob(blob, `${post.title}.jpg`);
+  } catch (err) {
+    showNotice(`重播失败：${(err as Error).message}`);
+  }
+}
+
 async function boot(): Promise<void> {
   // 账号 UI 不依赖 WebGL：即使设备不支持 3D 渲染，登录/账号面板也要可用
   wireLaap();
@@ -992,6 +1421,68 @@ async function boot(): Promise<void> {
   };
   requestAnimationFrame(syncAmbientView);
 
+  // ---------- 多页路由 / AI 生图 / 社区 / 设置 ----------
+  $('seg-ig-provider').addEventListener('click', (e) => {
+    const p = (e.target as HTMLElement).closest('button')?.dataset.p;
+    if (p === 'pollinations' || p === 'openai') {
+      imageGen = { ...imageGen, provider: p };
+      saveImageGen(imageGen);
+      syncSettingsUI();
+    }
+  });
+  $('ig-save').addEventListener('click', () => {
+    imageGen = {
+      ...imageGen,
+      endpoint: $<HTMLInputElement>('ig-endpoint').value.trim(),
+      model: $<HTMLInputElement>('ig-model').value.trim(),
+      apiKey: $<HTMLInputElement>('ig-key').value.trim(),
+    };
+    saveImageGen(imageGen);
+    syncSettingsUI();
+    showNotice('已保存 AI 生图设置');
+  });
+  $('world-check').addEventListener('click', async () => {
+    const ok = await detectWorld(baseUrl);
+    worldOk = ok;
+    const b = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="world"]');
+    if (b) b.disabled = !ok;
+    $('world-val').textContent = ok ? '已就绪' : '未检测到';
+    $('world-note').textContent = ok
+      ? '世界模型后端已就绪（/api/world/health）：引擎里可选「世界模型」。'
+      : '未检测到：请启动 python3 server/sharp_server.py --mock（或设 WORLD_CMD 接 HunyuanWorld-Mirror / SHARP）。';
+  });
+  $('comm-save').addEventListener('click', () => {
+    setCommunityBase($<HTMLInputElement>('comm-base').value);
+    syncSettingsUI();
+    void loadCommunity();
+    showNotice('已保存社区后端地址');
+  });
+  $('seg-comm-sort').addEventListener('click', (e) => {
+    const sort = (e.target as HTMLElement).closest('button')?.dataset.s;
+    if (sort === 'new' || sort === 'hot') {
+      communitySort = sort;
+      $('seg-comm-sort').querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.s === sort));
+      void loadCommunity();
+    }
+  });
+  $('btn-comm-refresh').addEventListener('click', () => void loadCommunity());
+  $('btn-comm-publish').addEventListener('click', () => void publishToCommunity());
+  $('comm-detail-close').addEventListener('click', () => {
+    $('comm-detail').hidden = true;
+    communityDetail = null;
+  });
+  $('comm-comment-send').addEventListener('click', () => void sendComment());
+  $('me-login-btn').addEventListener('click', () => openLaapModal());
+  $('seg-aspect').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    $('seg-aspect').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  });
+  $('btn-ai-gen').addEventListener('click', () => void aiGenerate());
+  syncSettingsUI();
+  window.addEventListener('hashchange', router);
+  router();
+
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;
     if (ok) {
@@ -1001,6 +1492,24 @@ async function boot(): Promise<void> {
         btn.title = '已检测到 SHARP 后端';
       }
       $('engine-note').textContent = '已检测到 SHARP 后端：可选择它直接生成百万级高斯。浏览器深度仍可在本地使用。';
+    }
+  });
+  void detectWorld(baseUrl).then((ok) => {
+    worldOk = ok;
+    const btn = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="world"]');
+    const wv = document.getElementById('world-val');
+    const wn = document.getElementById('world-note');
+    if (ok) {
+      if (btn) {
+        btn.disabled = false;
+        btn.title = '已检测到世界模型后端';
+      }
+      if (wv) wv.textContent = '已就绪';
+      if (wn) wn.textContent = '世界模型后端已就绪（/api/world/health）：引擎里可选「世界模型」。';
+      $('engine-note').textContent = '已检测到世界模型后端：引擎里可选「世界模型」。浏览器深度仍可在本地使用。';
+    } else {
+      if (wv) wv.textContent = '未检测到';
+      if (wn) wn.textContent = '未检测到：请启动 python3 server/sharp_server.py --mock（或设 WORLD_CMD 接 HunyuanWorld-Mirror / SHARP）。';
     }
   });
 

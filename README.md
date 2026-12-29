@@ -19,6 +19,14 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## v2：AI 生图 · 世界模型 · 社区 · 多页面
+
+- **AI 作画 → 3D**：创作页「AI 作画 → 3D」输入提示词即可生成图片并直接变成 3D 卡片；默认 Pollinations 免费免密钥，也可在「设置」里配 OpenAI 兼容接口（endpoint / model / key，仅存本机）
+- **世界模型后端**（可插拔）：引擎新增「世界模型」；`server/sharp_server.py` 提供 `/api/world`（`WORLD_CMD` 接 apple/ml-sharp、开源的 HunyuanWorld-Mirror 等输出 3DGS .ply 的命令；`--mock` 可联调）。调研：World Labs Marble API 将于 2027-01-08 停止，后继 Atlas；开源可选 HunyuanWorld-Mirror / HY-World 1.5
+- **用户社区**：`server/community_server.py`（零依赖 sqlite 后端，LAAP token 鉴权）+ 社区页：发布当前卡片、点赞、评论、删除、重播 3D；本地联调 `pnpm community`
+- **多页面横竖栏**：桌面左侧竖栏 / 手机底部横栏；视图：创作 / 社区 / 我的 / 设置（hash 路由 `#/create #/community #/me #/settings`）
+- 详见 [`docs/V2.md`](docs/V2.md)
+
 ## 新玩法一览（全部已实现）
 
 - **真·点云捏取**：手势捏照片时，粒子从真实 3D 高斯点云采样（位置 + 颜色），不再只是照片上的 2D 颜色
@@ -101,6 +109,9 @@
 pnpm install
 pnpm setup     # 下载深度模型（27MB）+ MediaPipe 手势运行时（bundle + wasm + 模型，约 22MB）到 public/models/
 pnpm dev       # http://localhost:5173（http://localhost 才能用摄像头）
+# 可选：本地后端（世界模型 mock / SHARP / 社区）
+python3 server/sharp_server.py --mock      # 8787：/api/health /api/sharp /api/world
+pnpm community                             # 8788：/community-api（--mock-auth 联调；正式去掉 --mock-auth 走 LAAP token 校验）
 ```
 
 构建与预览：
@@ -175,6 +186,7 @@ server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp pred
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
 docs/GESTURE.md       隔空手势集成说明（PinchDrop 灵感 / MediaPipe / 手势映射）
 docs/PLAYS.md         6 个新玩法说明（点云捏取 / 一图三时 / 活卡片 / 雪景球 / 徽章 / AR）
+docs/V2.md            v2 说明（AI 生图、世界模型调研与接法、社区、多页架构）
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
 scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public/models/mediapipe
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
@@ -183,6 +195,7 @@ scripts/gesture-e2e.mjs 假摄像头手势烟测（MediaPipe 加载 + 检测循�
 scripts/pinchtake-e2e.mjs 照片浮层 → 跳过 → 展开 3D 的 UI 烟测
 scripts/bloom-e2e.mjs   生成成功粒子特效动画烟测
 scripts/features-e2e.mjs  新玩法 UI 烟测（时间/氛围/雪景球/徽章/短片/AR 按钮）
+scripts/v2-e2e.mjs     v2 端到端（AI 生图→3D、世界模型 mock、社区发布/点赞/评论/重播、多页路由、手机底栏）
 tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
 tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
 tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）

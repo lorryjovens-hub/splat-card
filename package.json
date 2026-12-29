@@ -15,7 +15,9 @@
     "sharp": "python3 server/sharp_server.py --sharp-repo third_party/ml-sharp --port 8787",
     "sharp:mock": "python3 server/sharp_server.py --mock --port 8787",
     "e2e:ui": "node scripts/ui-e2e.mjs",
-    "fetch-mediapipe": "node scripts/fetch-mediapipe.mjs"
+    "fetch-mediapipe": "node scripts/fetch-mediapipe.mjs",
+    "community": "python3 server/community_server.py --mock-auth --port 8788",
+    "community:prod": "python3 server/community_server.py --port 8788"
   },
   "dependencies": {
     "@huggingface/transformers": "4.4.0",

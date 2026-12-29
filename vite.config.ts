@@ -10,6 +10,10 @@ export default defineConfig({
         target: process.env.SHARP_URL || 'http://127.0.0.1:8787',
         changeOrigin: true,
       },
+      '/community-api': {
+        target: process.env.COMMUNITY_URL || 'http://127.0.0.1:8788',
+        changeOrigin: true,
+      },
     },
   },
   preview: {
@@ -18,6 +22,10 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: process.env.SHARP_URL || 'http://127.0.0.1:8787',
+        changeOrigin: true,
+      },
+      '/community-api': {
+        target: process.env.COMMUNITY_URL || 'http://127.0.0.1:8788',
         changeOrigin: true,
       },
     },

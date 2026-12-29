@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import json
 import math
 import os
@@ -117,14 +118,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._json(200, {"ok": True, "sharp": True, "device": self.device, "mock": self.mock})
             return
+        if path == "/api/world/health":
+            self._json(200, {
+                "ok": True,
+                "world": bool(self.mock or os.environ.get("WORLD_CMD")),
+                "mock": self.mock,
+                "cmd": bool(os.environ.get("WORLD_CMD")),
+            })
+            return
         if path in ("/", "/api"):
-            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp"]})
+            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp", "/api/world/health", "/api/world"]})
             return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?")[0]
-        if path != "/api/sharp":
+        if path not in ("/api/sharp", "/api/world"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -139,6 +148,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         data = self.rfile.read(length)
         try:
+            if path == "/api/world":
+                self._bytes(200, self.run_world(data))
+                return
             if self.mock:
                 self._bytes(200, make_mock_ply())
                 return
@@ -197,6 +209,32 @@ class Handler(BaseHTTPRequestHandler):
                 f"[sharp_server] {in_path.name} -> {plys[-1].name} in {time.time() - started:.1f}s\n"
             )
             return plys[-1].read_bytes()
+
+    def run_world(self, data: bytes) -> bytes:
+        if self.mock:
+            return make_mock_ply(72, 54)
+        cmd_tpl = os.environ.get("WORLD_CMD", "").strip()
+        if not cmd_tpl:
+            raise RuntimeError(
+                "WORLD_CMD 未配置：可以接 apple/ml-sharp、HunyuanWorld-Mirror 等输出 3DGS .ply 的命令"
+                "（命令里用 {input} {output} 占位，例如 WORLD_CMD='python infer.py --in {input} --out {output}'）"
+            )
+        with tempfile.TemporaryDirectory(prefix="splatcard-world-") as tmp:
+            tmp_path = Path(tmp)
+            in_path = tmp_path / "input.jpg"
+            in_path.write_bytes(data)
+            out_path = tmp_path / "out.ply"
+            cmd = shlex.split(cmd_tpl.format(input=str(in_path), output=str(out_path)))
+            started = time.time()
+            with self.lock:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+            if proc.returncode != 0:
+                tail = (proc.stderr or proc.stdout or "")[-1200:]
+                raise RuntimeError(f"WORLD_CMD 退出码 {proc.returncode}：{tail}")
+            if not out_path.exists():
+                raise RuntimeError("WORLD_CMD 没有生成输出 .ply")
+            sys.stderr.write(f"[world] done in {time.time() - started:.1f}s\n")
+            return out_path.read_bytes()
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003
         sys.stderr.write("[sharp_server] " + fmt % args + "\n")

@@ -12,6 +12,20 @@
   </head>
   <body>
     <div id="app">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#/create">
+          <span class="mark"><i></i><i></i><i></i></span>
+          <span class="brand-name">Splat<b>Card</b></span>
+        </a>
+        <nav class="side-nav" aria-label="主导航">
+          <a href="#/create" data-nav="create" class="on"><span>✦</span> 创作</a>
+          <a href="#/community" data-nav="community"><span>◉</span> 社区</a>
+          <a href="#/me" data-nav="me"><span>◈</span> 我的</a>
+          <a href="#/settings" data-nav="settings"><span>⚙</span> 设置</a>
+        </nav>
+        <div class="side-foot"><a href="https://laap.cn" target="_blank" rel="noreferrer">LAAP 生态<br/>laap.cn</a></div>
+      </aside>
+      <div class="main-col">
       <header class="topbar">
         <a class="brand" href="./">
           <span class="mark"><i></i><i></i><i></i></span>
@@ -26,7 +40,8 @@
         </div>
       </header>
 
-      <main>
+      <main id="main">
+        <section class="view view-create" data-view="create">
         <section class="stage-col">
           <div class="stage" id="stage">
             <canvas id="canvas"></canvas>
@@ -76,6 +91,17 @@
         </section>
 
         <aside class="panel">
+          <div class="control control-ai">
+            <div class="control-head"><span>AI 作画 → 3D</span><b id="ig-mode">Pollinations 免费</b></div>
+            <textarea id="ai-prompt" class="comm-input comm-textarea" rows="2" placeholder="描述你想要的画面，例如：暮色山谷里的玻璃小屋，萤火，电影感"></textarea>
+            <div class="seg" id="seg-aspect">
+              <button data-a="4:3" class="on">4:3</button>
+              <button data-a="1:1">1:1</button>
+              <button data-a="3:4">3:4</button>
+            </div>
+            <button id="btn-ai-gen" class="btn primary" type="button">AI 生成并变 3D</button>
+            <div class="control-note" id="ai-status">免费通道无需密钥；也可在「设置」里配自己的 OpenAI 兼容接口</div>
+          </div>
           <label class="dropzone" id="dropzone">
             <input type="file" id="file-input" accept="image/*" hidden />
             <div class="dz-icon">＋</div>
@@ -113,6 +139,7 @@
             <div class="seg" id="seg-engine">
               <button data-e="browser" class="on">浏览器深度</button>
               <button data-e="sharp" disabled title="启动 server/sharp_server.py 后可用">SHARP 后端</button>
+              <button data-e="world" disabled title="启动世界模型后端（WORLD_CMD 或 --mock）后可用">世界模型</button>
             </div>
             <div class="control-note" id="engine-note">
               浏览器深度：本地运行深度估计 + 3DGS，手机也能用。SHARP 后端：PC/GPU 上跑苹果 SHARP，单图前馈出百万级高斯。
@@ -169,12 +196,97 @@
 
           <div class="notice" id="notice" hidden></div>
         </aside>
+        </section>
+
+        <section class="view view-comm" data-view="community" hidden>
+          <div class="comm-head">
+            <h2>社区</h2>
+            <div class="seg" id="seg-comm-sort"><button data-s="new" class="on">最新</button><button data-s="hot">最热</button></div>
+            <button id="btn-comm-refresh" class="btn" type="button">刷新</button>
+          </div>
+          <div class="comm-status" id="comm-status">加载中…</div>
+          <div class="comm-layout">
+            <div class="comm-feed" id="comm-feed"></div>
+            <aside class="comm-side">
+              <div class="card-box">
+                <div class="control-head"><span>发布作品</span></div>
+                <div class="control-note" id="comm-publish-note">用创作页的当前卡片发布到社区（需 LAAP 登录）</div>
+                <input id="comm-title" class="comm-input" placeholder="作品标题" maxlength="60" />
+                <textarea id="comm-desc" class="comm-input comm-textarea" placeholder="一句话介绍（可选）" maxlength="200"></textarea>
+                <button id="btn-comm-publish" class="btn primary" type="button">发布当前卡片</button>
+              </div>
+              <div class="card-box">
+                <div class="control-head"><span>社区后端</span></div>
+                <div class="control-note" id="comm-backend-note">—</div>
+              </div>
+            </aside>
+          </div>
+          <div class="comm-detail" id="comm-detail" hidden>
+            <div><button id="comm-detail-close" class="btn" type="button">关闭</button></div>
+            <div class="comm-detail-body" id="comm-detail-body"></div>
+            <div class="comm-comments" id="comm-comments"></div>
+            <div class="comm-comment-form">
+              <input id="comm-comment-input" class="comm-input" placeholder="说点什么…" maxlength="300" />
+              <button id="comm-comment-send" class="btn primary" type="button">发送</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="view view-me" data-view="me" hidden>
+          <div class="me-grid">
+            <div class="card-box">
+              <div class="control-head"><span>LAAP 账号</span></div>
+              <div class="control-note" id="me-account-body">未登录</div>
+              <button id="me-login-btn" class="btn primary" type="button">登录 LAAP</button>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>本机徽章</span><b id="me-badges-count">0 枚</b></div>
+              <div class="badge-grid" id="me-badges-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view view-settings" data-view="settings" hidden>
+          <div class="settings-grid">
+            <div class="card-box">
+              <div class="control-head"><span>AI 生图画师</span><b id="ig-val">Pollinations 免费</b></div>
+              <div class="seg" id="seg-ig-provider">
+                <button data-p="pollinations" class="on">Pollinations 免费</button>
+                <button data-p="openai">OpenAI 兼容接口</button>
+              </div>
+              <input id="ig-endpoint" class="comm-input" placeholder="接口地址，如 https://api.siliconflow.cn/v1" />
+              <input id="ig-model" class="comm-input" placeholder="模型，如 black-forest-labs/FLUX.1-schnell" />
+              <input id="ig-key" class="comm-input" type="password" placeholder="API Key（只存本机浏览器）" />
+              <div class="control-note">免费通道免密钥（每 IP 约 45 秒 1 张，sana 模型）；自定义接口走 OpenAI 兼容 /images/generations。</div>
+              <button id="ig-save" class="btn" type="button">保存生图设置</button>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>世界模型 / 强 3D 后端</span><b id="world-val">未检测</b></div>
+              <div class="control-note" id="world-note">—</div>
+              <button id="world-check" class="btn" type="button">重新检测</button>
+              <div class="control-note">路线：① 本机/GPU 跑 apple/ml-sharp 或开源的 HunyuanWorld-Mirror（输出 3DGS .ply）→ 启动 sharp_server.py 并设 WORLD_CMD；② World Labs Marble/Atlas API（闭源，需 Key，Marble 将于 2027-01-08 停止）。</div>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>社区后端</span><b id="comm-cfg-val">默认</b></div>
+              <input id="comm-base" class="comm-input" placeholder="/community-api 或 http://host:8788/community-api" />
+              <button id="comm-save" class="btn" type="button">保存社区地址</button>
+              <div class="control-note">本地启动：python3 server/community_server.py --port 8788 --mock-auth（联调）；正式：去掉 --mock-auth，会向 laap.cn 校验 token。</div>
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer class="foot">
         <span>LAAP 生态项目 · <a href="https://laap.cn" target="_blank" rel="noreferrer">laap.cn</a> · 浏览器内完成 · 图片不上传</span>
         <span class="foot-right">Depth Anything V2 · WebGL2 3DGS · WebXR · 可选后端 apple/ml-sharp</span>
       </footer>
+      <nav class="bottomnav" aria-label="底部导航">
+        <a href="#/create" data-nav="create" class="on"><span>✦</span>创作</a>
+        <a href="#/community" data-nav="community"><span>◉</span>社区</a>
+        <a href="#/me" data-nav="me"><span>◈</span>我的</a>
+        <a href="#/settings" data-nav="settings"><span>⚙</span>设置</a>
+      </nav>
+      </div>
     </div>
 
     <div class="modal" id="badges-modal" hidden>
