@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08090d" />
+    <title>SplatCard · 单张图变 3D 高斯卡片</title>
+    <meta
+      name="description"
+      content="导入一张图片，在浏览器里生成 3D 高斯泼溅卡片：深度估计 + WebGL2 3DGS 渲染，可选 SHARP 后端输出百万级高斯。"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="./">
+          <span class="mark"><i></i><i></i><i></i></span>
+          <span class="brand-name">Splat<b>Card</b></span>
+        </a>
+        <span class="tagline">单张图 · 变成 3D 高斯卡片</span>
+        <div class="top-actions">
+          <span class="engine-pill" id="engine-pill"><i></i><span id="engine-pill-text">浏览器深度</span></span>
+          <a class="gh" href="https://github.com/lorryjovens-hub/splat-card" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </header>
+
+      <main>
+        <section class="stage-col">
+          <div class="stage" id="stage">
+            <canvas id="canvas"></canvas>
+            <div class="vignette"></div>
+            <div class="chip chip-title"><span class="dot"></span><span id="card-title">SplatCard</span></div>
+            <div class="chip chip-live"><span class="pulse"></span>3DGS</div>
+            <div class="stage-meta">
+              <div class="stat-line"><b id="stat-count">0</b> 个高斯 · <span id="stat-res">—</span></div>
+              <div class="hint">拖动旋转 · 滚轮/双指缩放 · 双击复位</div>
+            </div>
+            <div class="overlay" id="overlay" hidden>
+              <div class="spinner"></div>
+              <div class="overlay-title" id="overlay-title">准备中…</div>
+              <div class="overlay-sub" id="overlay-sub"></div>
+              <div class="bar" id="overlay-bar"><i id="overlay-fill"></i></div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <button id="btn-upload" class="btn primary">更换图片</button>
+            <button id="btn-sample" class="btn">示例</button>
+            <button id="btn-auto" class="btn toggle on" aria-pressed="true">自动旋转</button>
+            <button id="btn-reset" class="btn">重置视角</button>
+            <span class="sep"></span>
+            <button id="btn-ply" class="btn">导出 .PLY</button>
+            <button id="btn-splat" class="btn">导出 .SPLAT</button>
+            <button id="btn-png" class="btn">保存 PNG</button>
+          </div>
+        </section>
+
+        <aside class="panel">
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept="image/*" hidden />
+            <div class="dz-icon">＋</div>
+            <div class="dz-main">拖入 / 点击选择图片</div>
+            <div class="dz-sub">或直接 Ctrl/⌘+V 粘贴，支持 JPG · PNG · WebP</div>
+          </label>
+
+          <div class="stats">
+            <div class="stat"><span>高斯数量</span><b id="info-count">—</b></div>
+            <div class="stat"><span>工作分辨率</span><b id="info-res">—</b></div>
+            <div class="stat"><span>引擎</span><b id="info-engine">—</b></div>
+            <div class="stat"><span>总耗时</span><b id="info-time">—</b></div>
+            <div class="stat"><span>渲染帧率</span><b id="info-fps">—</b></div>
+            <div class="stat"><span>深度模型</span><b id="info-model">Depth Anything V2 S</b></div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>立体感</span><b id="depth-val">0.32</b></div>
+            <input type="range" id="range-depth" min="0.08" max="0.6" step="0.01" value="0.32" />
+            <div class="control-note">越大景深越夸张，越有“出框”感</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>画质</span></div>
+            <div class="seg" id="seg-quality">
+              <button data-q="fast">快速</button>
+              <button data-q="standard">标准</button>
+              <button data-q="fine">精细</button>
+            </div>
+            <div class="control-note">快速 ≈ 5 万高斯 · 标准 ≈ 11 万 · 精细 ≈ 20 万</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>引擎</span></div>
+            <div class="seg" id="seg-engine">
+              <button data-e="browser" class="on">浏览器深度</button>
+              <button data-e="sharp" disabled title="启动 server/sharp_server.py 后可用">SHARP 后端</button>
+            </div>
+            <div class="control-note" id="engine-note">
+              浏览器深度：本地运行深度估计 + 3DGS，手机也能用。SHARP 后端：PC/GPU 上跑苹果 SHARP，单图前馈出百万级高斯。
+            </div>
+          </div>
+
+          <div class="notice" id="notice" hidden></div>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <span>浏览器内完成 · 图片不上传</span>
+        <span class="foot-right">Depth Anything V2 · WebGL2 3DGS · 可选后端 apple/ml-sharp</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

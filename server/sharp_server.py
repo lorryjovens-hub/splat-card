@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""可选的 SHARP 后端：把单张图片交给 apple/ml-sharp，返回标准 3DGS .ply。
+
+只依赖 Python 标准库，不需要 FastAPI/Flask。
+
+准备（只需要一次）：
+    git clone https://github.com/apple/ml-sharp.git third_party/ml-sharp
+    cd third_party/ml-sharp && pip install -r requirements.txt && pip install -e .
+    cd ../.. && python server/sharp_server.py --sharp-repo third_party/ml-sharp --port 8787
+
+接口：
+    GET  /api/health -> {"ok": true, "sharp": true, "device": "cuda"}
+    POST /api/sharp  -> body 为图片原始字节，Content-Type: image/*；返回 binary 3DGS .ply
+    GET  /api/sharp?mock=1 同 POST 的 mock 模式（演示用，返回合成高斯）
+
+前端默认在同源 /api 下探测它；开发时 Vite 会把 /api 代理到 http://127.0.0.1:8787。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+MAX_UPLOAD = 30 * 1024 * 1024
+SHARP_C0 = 0.28209479177387814
+
+
+def make_mock_ply(width: int = 64, height: int = 48) -> bytes:
+    """合成一个小高斯场：一个带深浅的彩色平面，用来验证前端链路。"""
+    n = width * height
+    header = [
+        "ply",
+        "format binary_little_endian 1.0",
+        f"element vertex {n}",
+        "property float x",
+        "property float y",
+        "property float z",
+        "property float f_dc_0",
+        "property float f_dc_1",
+        "property float f_dc_2",
+        "property float opacity",
+        "property float scale_0",
+        "property float scale_1",
+        "property float scale_2",
+        "property float rot_0",
+        "property float rot_1",
+        "property float rot_2",
+        "property float rot_3",
+        "end_header",
+        "",
+    ]
+    out = bytearray("\n".join(header).encode("ascii"))
+    for j in range(height):
+        for i in range(width):
+            u = i / (width - 1) - 0.5
+            v = j / (height - 1) - 0.5
+            x = u * 2.0
+            y = v * 2.0
+            z = 2.0 + 0.25 * math.sin(u * 6.0) * math.cos(v * 5.0)
+            r = 0.5 + 0.4 * math.sin(u * 3.0)
+            g = 0.4 + 0.35 * math.cos(v * 2.0)
+            b = 0.7 - 0.25 * (u * u + v * v)
+            dc = [(c - 0.5) / SHARP_C0 for c in (r, g, b)]
+            scale = math.log(0.045)
+            out += struct.pack(
+                "<14f", x, y, z, dc[0], dc[1], dc[2], 2.0, scale, scale, scale, 1.0, 0.0, 0.0, 0.0
+            )
+    return bytes(out)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SplatCardSharp/0.1"
+    sharp_repo: Path
+    device: str = "default"
+    mock: bool = False
+    lock = threading.Lock()
+
+    def _cors(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def _json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self._cors()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _bytes(self, status: int, body: bytes, ctype: str = "application/octet-stream") -> None:
+        self.send_response(status)
+        self._cors()
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = self.path.split("?")[0]
+        if path == "/api/health":
+            self._json(200, {"ok": True, "sharp": True, "device": self.device, "mock": self.mock})
+            return
+        if path in ("/", "/api"):
+            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp"]})
+            return
+        self._json(404, {"ok": False, "error": "not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        path = self.path.split("?")[0]
+        if path != "/api/sharp":
+            self._json(404, {"ok": False, "error": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._json(400, {"ok": False, "error": "empty body"})
+            return
+        if length > MAX_UPLOAD:
+            self._json(413, {"ok": False, "error": "image too large (>30MB)"})
+            return
+        data = self.rfile.read(length)
+        try:
+            if self.mock:
+                self._bytes(200, make_mock_ply())
+                return
+            ply = self.run_sharp(data)
+            self._bytes(200, ply)
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"[sharp_server] error: {exc}\n")
+            self._json(500, {"ok": False, "error": str(exc)})
+
+    def run_sharp(self, data: bytes) -> bytes:
+        repo = self.sharp_repo
+        if not repo or not (repo / "src" / "sharp").exists():
+            raise RuntimeError(
+                "找不到 apple/ml-sharp 仓库：请先 git clone 到 third_party/ml-sharp，"
+                "并用 --sharp-repo 指向它（或先用 --mock 做链路测试）"
+            )
+        sharp_bin = shutil.which("sharp")
+        if sharp_bin is None:
+            raise RuntimeError("没有找到 sharp 命令：请在 ml-sharp 仓库里执行 pip install -e .")
+        with tempfile.TemporaryDirectory(prefix="splatcard-sharp-") as tmp:
+            tmp_path = Path(tmp)
+            suffix = ".jpg"
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "png" in ctype:
+                suffix = ".png"
+            elif "webp" in ctype:
+                suffix = ".webp"
+            in_path = tmp_path / ("input" + suffix)
+            in_path.write_bytes(data)
+            out_dir = tmp_path / "out"
+            out_dir.mkdir()
+            cmd = [
+                sharp_bin,
+                "predict",
+                "-i",
+                str(in_path),
+                "-o",
+                str(out_dir),
+                "--no-render",
+                "--device",
+                self.device,
+            ]
+            ckpt = os.environ.get("SHARP_CHECKPOINT")
+            if ckpt:
+                cmd += ["-c", ckpt]
+            started = time.time()
+            with self.lock:  # GPU 显存有限，串行推理
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+            if proc.returncode != 0:
+                tail = (proc.stderr or proc.stdout or "")[-1500:]
+                raise RuntimeError(f"sharp predict 退出码 {proc.returncode}：{tail}")
+            plys = sorted(out_dir.rglob("*.ply"), key=lambda p: p.stat().st_mtime)
+            if not plys:
+                raise RuntimeError("sharp predict 没有产出 .ply")
+            sys.stderr.write(
+                f"[sharp_server] {in_path.name} -> {plys[-1].name} in {time.time() - started:.1f}s\n"
+            )
+            return plys[-1].read_bytes()
+
+    def log_message(self, fmt: str, *args) -> None:  # noqa: A003
+        sys.stderr.write("[sharp_server] " + fmt % args + "\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="SplatCard SHARP backend")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--sharp-repo",
+        default=str(Path(__file__).resolve().parent.parent / "third_party" / "ml-sharp"),
+        help="apple/ml-sharp 本地仓库路径",
+    )
+    parser.add_argument("--device", default="default", help="default / cuda / cpu / mps")
+    parser.add_argument("--mock", action="store_true", help="不跑 SHARP，返回合成高斯用于联调")
+    args = parser.parse_args()
+
+    Handler.sharp_repo = Path(args.sharp_repo)
+    Handler.device = args.device
+    Handler.mock = args.mock
+
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    mode = "mock" if args.mock else args.device
+    sys.stderr.write(f"[sharp_server] listening on http://{args.host}:{args.port} ({mode})\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

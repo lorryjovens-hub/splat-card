@@ -1,0 +1,383 @@
+import './style.css';
+import { DepthClient, type DepthProgress } from './depth';
+import { makeDemoImage } from './demo';
+import { downloadBlob, encodePly, encodeSplat } from './export';
+import {
+  type Gaussians,
+  buildFromDepth,
+  fallbackDepth,
+  normalizeDepth,
+} from './gaussian';
+import { detectSharp, runSharp } from './sharp';
+import { SplatViewer } from './viewer';
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+interface Quality {
+  label: string;
+  maxSide: number;
+  stride: number;
+}
+const QUALITIES: Record<string, Quality> = {
+  fast: { label: '快速', maxSide: 512, stride: 2 },
+  standard: { label: '标准', maxSide: 768, stride: 2 },
+  fine: { label: '精细', maxSide: 1024, stride: 2 },
+};
+
+type Engine = 'browser' | 'sharp';
+
+const IS_MOBILE = navigator.maxTouchPoints > 0 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
+
+const canvas = $<HTMLCanvasElement>('canvas');
+const stage = $('stage');
+const overlay = $('overlay');
+const overlayTitle = $('overlay-title');
+const overlaySub = $('overlay-sub');
+const overlayBar = $('overlay-bar');
+const overlayFill = $('overlay-fill');
+const noticeEl = $('notice');
+const fileInput = $<HTMLInputElement>('file-input');
+
+const params = new URLSearchParams(window.location.search);
+let viewer!: SplatViewer;
+
+const qParam = params.get('quality');
+let qualityKey: string = qParam && QUALITIES[qParam] ? qParam : IS_MOBILE ? 'fast' : 'standard';
+let engine: Engine = params.get('engine') === 'sharp' ? 'sharp' : 'browser';
+let sharpOk = false;
+let depthScale = 0.32;
+let autoOn = !params.has('still');
+const forceFallback = params.has('fallback');
+let lastFile: Blob | null = null;
+let lastName = 'splatcard';
+let current: Gaussians | null = null;
+let currentDepth: { imageData: ImageData; depth: Float32Array; stride: number } | null = null;
+let depthClient: DepthClient | null = null;
+let token = 0;
+let rebuildTimer = 0;
+
+function fmtCount(n: number): string {
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e4) return (n / 1e4).toFixed(1) + ' 万';
+  return String(n);
+}
+
+function fmtMs(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function showOverlay(title: string, sub = '', progress: number | null = null): void {
+  overlay.hidden = false;
+  overlayTitle.textContent = title;
+  overlaySub.textContent = sub;
+  if (progress == null) {
+    overlayBar.hidden = true;
+  } else {
+    overlayBar.hidden = false;
+    overlayFill.style.width = `${Math.max(0, Math.min(100, progress))}%`;
+  }
+}
+
+function hideOverlay(): void {
+  overlay.hidden = true;
+}
+
+function showNotice(text: string | null): void {
+  if (!text) {
+    noticeEl.hidden = true;
+    return;
+  }
+  noticeEl.textContent = text;
+  noticeEl.hidden = false;
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((r) => requestAnimationFrame(() => r()));
+}
+
+function setTitle(name: string): void {
+  $('card-title').textContent = name || 'SplatCard';
+}
+
+function updateInfo(count: number, w: number, h: number, engineLabel: string, ms: number): void {
+  $('stat-count').textContent = fmtCount(count);
+  $('stat-res').textContent = `${w}×${h}`;
+  $('info-count').textContent = fmtCount(count);
+  $('info-res').textContent = `${w}×${h}`;
+  $('info-engine').textContent = engineLabel;
+  $('info-time').textContent = fmtMs(ms);
+  $('info-model').textContent =
+    engineLabel === 'SHARP 后端'
+      ? 'apple/ml-sharp'
+      : engineLabel === '轻量兜底'
+        ? '轻量兜底（无模型）'
+        : 'Depth Anything V2 S';
+  $('engine-pill-text').textContent = engineLabel === 'SHARP 后端' ? 'SHARP 后端' : '浏览器深度';
+}
+
+function updateQualityUI(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-quality button')) {
+    b.classList.toggle('on', b.dataset.q === qualityKey);
+  }
+}
+
+function updateEngineUI(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
+    b.classList.toggle('on', b.dataset.e === engine);
+  }
+}
+
+function onDepthProgress(p: DepthProgress, myToken: number): void {
+  if (myToken !== token) return;
+  if (p.type === 'model-progress') {
+    const file = p.file || '';
+    const pct = typeof p.progress === 'number' ? p.progress : null;
+    if (file.includes('.onnx')) {
+      showOverlay('正在加载深度模型…', pct != null ? `权重 ${Math.round(pct)}% · 仅首次` : '权重加载中 · 仅首次', pct ?? null);
+    } else if (p.status === 'initiate') {
+      showOverlay('正在加载深度模型…', file, 0);
+    } else if (p.status === 'done') {
+      showOverlay('正在估计深度…', 'Depth Anything V2 Small · WASM', null);
+    }
+  } else if (p.type === 'status' && p.stage === 'infer') {
+    showOverlay('正在估计深度…', 'Depth Anything V2 Small · WASM', null);
+  }
+}
+
+async function processBlob(file: Blob, name: string): Promise<void> {
+  const my = ++token;
+  lastFile = file;
+  lastName = name.replace(/\.[^.]+$/, '') || 'splatcard';
+  setTitle(lastName);
+  showNotice(null);
+
+  try {
+    showOverlay('读取图片…');
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
+    if (my !== token) {
+      bmp.close?.();
+      return;
+    }
+
+    const q = QUALITIES[qualityKey];
+    const scale = Math.min(1, q.maxSide / Math.max(bmp.width, bmp.height));
+    const W = Math.max(2, Math.round(bmp.width * scale));
+    const H = Math.max(2, Math.round(bmp.height * scale));
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx2d = c.getContext('2d', { willReadFrequently: true })!;
+    ctx2d.drawImage(bmp, 0, 0, W, H);
+    bmp.close?.();
+    const imageData = ctx2d.getImageData(0, 0, W, H);
+    const dataUrl = c.toDataURL('image/jpeg', 0.92);
+    const t0 = performance.now();
+
+    let g: Gaussians;
+    let engineLabel: string;
+
+    if (engine === 'sharp' && sharpOk) {
+      showOverlay('SHARP 正在前馈推理…', '百万级高斯 · 由后端 GPU 生成');
+      await nextFrame();
+      g = await runSharp(file, `${lastName}.jpg`, baseUrl);
+      if (my !== token) return;
+      engineLabel = 'SHARP 后端';
+      currentDepth = null;
+    } else {
+      showOverlay('正在估计深度…', '首次需要加载约 27MB 的深度模型', 0);
+      if (!depthClient) depthClient = new DepthClient(baseUrl);
+      let raw: Float32Array;
+      let usedFallback = false;
+      try {
+        if (forceFallback) throw new Error('已通过 ?fallback=1 强制使用轻量深度');
+        raw = await depthClient.run(dataUrl, W, H, (p) => onDepthProgress(p, my));
+      } catch (err) {
+        console.warn('[splat-card] 深度模型不可用，切换兜底深度：', err);
+        usedFallback = true;
+        raw = fallbackDepth(imageData.data, W, H);
+        showNotice(`深度模型不可用（${(err as Error).message}），已切换为轻量兜底深度。`);
+      }
+      if (my !== token) return;
+      const depth = usedFallback ? raw : normalizeDepth(raw);
+      showOverlay('正在生成 3D 高斯…', `${W}×${H} · 采样步长 ${q.stride}`);
+      await nextFrame();
+      if (my !== token) return;
+      g = buildFromDepth(imageData.data, W, H, depth, { stride: q.stride, depthScale });
+      engineLabel = usedFallback ? '轻量兜底' : '浏览器深度';
+      currentDepth = { imageData, depth, stride: q.stride };
+    }
+
+    current = g;
+    viewer.setGaussians(g);
+    updateInfo(g.count, W, H, engineLabel, performance.now() - t0);
+    hideOverlay();
+  } catch (err) {
+    if (my !== token) return;
+    hideOverlay();
+    showNotice(`生成失败：${(err as Error).message}`);
+  }
+}
+
+function rebuildDepth(): void {
+  if (!currentDepth || !current) return;
+  const { imageData, depth, stride } = currentDepth;
+  current = buildFromDepth(imageData.data, imageData.width, imageData.height, depth, {
+    stride,
+    depthScale,
+  });
+  viewer.setGaussians(current);
+  $('stat-count').textContent = fmtCount(current.count);
+  $('info-count').textContent = fmtCount(current.count);
+}
+
+function scheduleRebuild(): void {
+  window.clearTimeout(rebuildTimer);
+  rebuildTimer = window.setTimeout(rebuildDepth, 60);
+}
+
+function setAuto(on: boolean): void {
+  autoOn = on;
+  viewer.setAutoRotate(on);
+  const btn = $<HTMLButtonElement>('btn-auto');
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', String(on));
+  btn.textContent = on ? '自动旋转' : '自动旋转 · 关';
+}
+
+// ---------- wiring ----------
+$('btn-upload').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files?.[0];
+  fileInput.value = '';
+  if (f) void processBlob(f, f.name || 'image');
+});
+
+$('btn-sample').addEventListener('click', async () => {
+  const blob = await makeDemoImage();
+  void processBlob(blob, '暮色山谷');
+});
+
+$('btn-auto').addEventListener('click', () => setAuto(!autoOn));
+$('btn-reset').addEventListener('click', () => viewer.resetView());
+
+$('btn-ply').addEventListener('click', () => {
+  if (!current) return;
+  downloadBlob(new Blob([encodePly(current) as unknown as BlobPart], { type: 'application/octet-stream' }), `${lastName}-splat.ply`);
+});
+$('btn-splat').addEventListener('click', () => {
+  if (!current) return;
+  downloadBlob(new Blob([encodeSplat(current) as unknown as BlobPart], { type: 'application/octet-stream' }), `${lastName}.splat`);
+});
+$('btn-png').addEventListener('click', async () => {
+  const blob = await viewer.captureBlob();
+  if (blob) downloadBlob(blob, `${lastName}-card.png`);
+});
+
+const depthRange = $<HTMLInputElement>('range-depth');
+depthRange.addEventListener('input', () => {
+  depthScale = parseFloat(depthRange.value);
+  $('depth-val').textContent = depthScale.toFixed(2);
+  scheduleRebuild();
+});
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-quality button')) {
+  b.addEventListener('click', () => {
+    if (!b.dataset.q || b.dataset.q === qualityKey) return;
+    qualityKey = b.dataset.q;
+    updateQualityUI();
+    if (lastFile) void processBlob(lastFile, lastName);
+  });
+}
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
+  b.addEventListener('click', () => {
+    if (b.disabled || !b.dataset.e || b.dataset.e === engine) return;
+    engine = b.dataset.e as Engine;
+    updateEngineUI();
+    if (lastFile) void processBlob(lastFile, lastName);
+  });
+}
+
+// drag & drop
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  stage.classList.add('dragover');
+});
+window.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) stage.classList.remove('dragover');
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  stage.classList.remove('dragover');
+  const f = e.dataTransfer?.files?.[0];
+  if (f && f.type.startsWith('image/')) void processBlob(f, f.name || 'image');
+});
+
+window.addEventListener('paste', (e) => {
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type.startsWith('image/')) {
+      const f = it.getAsFile();
+      if (f) {
+        void processBlob(f, f.name || 'pasted-image');
+        break;
+      }
+    }
+  }
+});
+
+async function boot(): Promise<void> {
+  showOverlay('初始化 3D 渲染…');
+  let lastErr: unknown = null;
+  // 某些环境 GPU 进程启动慢，第一次 getContext 可能拿不到上下文，重试几次
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      viewer = new SplatViewer(canvas);
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  if (!viewer) {
+    overlay.hidden = false;
+    overlayTitle.textContent = '无法初始化 3D 渲染';
+    overlaySub.textContent = (lastErr as Error)?.message || '';
+    overlayBar.hidden = true;
+    return;
+  }
+
+  viewer.onFrameStats((fps) => {
+    $('info-fps').textContent = `${fps.toFixed(0)} fps`;
+  });
+  updateQualityUI();
+  updateEngineUI();
+  setAuto(autoOn);
+  $('depth-val').textContent = depthScale.toFixed(2);
+
+  void detectSharp(baseUrl).then((ok) => {
+    sharpOk = ok;
+    if (ok) {
+      const btn = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="sharp"]');
+      if (btn) {
+        btn.disabled = false;
+        btn.title = '已检测到 SHARP 后端';
+      }
+      $('engine-note').textContent = '已检测到 SHARP 后端：可选择它直接生成百万级高斯。浏览器深度仍可在本地使用。';
+    }
+  });
+
+  // 首屏自动跑示例
+  try {
+    const blob = await makeDemoImage();
+    await processBlob(blob, '暮色山谷');
+  } catch (err) {
+    hideOverlay();
+    showNotice(`示例加载失败：${(err as Error).message}`);
+  }
+}
+
+void boot();

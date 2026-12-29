@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.vite/
+public/models/
+third_party/
+screenshots/test.*
+screenshots/console.log
+screenshots/debug*.png
+.DS_Store
+*.log
+__pycache__/
+*.pyc
