@@ -48,8 +48,17 @@
       '<button id="sb-launcher" class="sb-launcher" type="button">展开 SplatCard 面板</button>';
     // 注入 Mineradio 自己的视觉控制台面板
     var fxPanel = document.getElementById('fx-panel');
-    if (fxPanel) { fxPanel.appendChild(panel); panel.classList.add('sb-embedded'); setStatus('已嵌入 Mineradio 视觉控制台（点右侧 fx 打开）'); }
+    if (fxPanel) { fxPanel.appendChild(panel); panel.classList.add('sb-embedded'); setStatus('已嵌入 Mineradio 视觉控制台'); }
     else document.documentElement.appendChild(panel);
+    // 常驻入口：一键打开 Mineradio 的视觉控制台并定位到 SplatCard 区块
+    var floatBtn = document.createElement('button');
+    floatBtn.id = 'sb-launcher-float'; floatBtn.type = 'button'; floatBtn.textContent = 'S · SplatCard';
+    document.documentElement.appendChild(floatBtn);
+    floatBtn.addEventListener('click', function () {
+      if (fxPanel) fxPanel.classList.add('show');
+      panel.classList.remove('sb-min');
+      try { panel.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+    });
 
     statusEl = panel.querySelector('#sb-status');
     promptEl = panel.querySelector('#sb-prompt');
