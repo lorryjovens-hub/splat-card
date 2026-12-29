@@ -19,6 +19,8 @@
         </a>
         <span class="tagline">单张图 · 变成 3D 高斯卡片</span>
         <div class="top-actions">
+          <a class="laap-link" href="https://laap.cn" target="_blank" rel="noreferrer" title="LAAP 生态 · laap.cn"><span class="laap-badge">LAAP</span><span class="laap-link-text">生态项目</span></a>
+          <button id="laap-account-btn" class="laap-account" type="button" title="LAAP 账号"><span id="laap-account-dot" class="laap-dot"></span><span id="laap-account-text">登录</span></button>
           <span class="engine-pill" id="engine-pill"><i></i><span id="engine-pill-text">浏览器深度</span></span>
           <a class="gh" href="https://github.com/lorryjovens-hub/splat-card" target="_blank" rel="noreferrer">GitHub</a>
         </div>
@@ -51,6 +53,7 @@
             <button id="btn-ply" class="btn">导出 .PLY</button>
             <button id="btn-splat" class="btn">导出 .SPLAT</button>
             <button id="btn-png" class="btn">保存 PNG</button>
+            <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
           </div>
         </section>
 
@@ -103,9 +106,40 @@
       </main>
 
       <footer class="foot">
-        <span>浏览器内完成 · 图片不上传</span>
-        <span class="foot-right">Depth Anything V2 · WebGL2 3DGS · 可选后端 apple/ml-sharp</span>
+        <span>LAAP 生态项目 · <a href="https://laap.cn" target="_blank" rel="noreferrer">laap.cn</a> · 浏览器内完成 · 图片不上传</span>
+        <span class="foot-right">Depth Anything V2 · WebGL2 3DGS · WebXR · 可选后端 apple/ml-sharp</span>
       </footer>
+    </div>
+
+    <div class="modal" id="laap-modal" hidden>
+      <div class="modal-backdrop" id="laap-backdrop"></div>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="laap-modal-title">
+        <button class="modal-close" id="laap-close" type="button" aria-label="关闭">×</button>
+        <div class="modal-brand"><span class="mark"><i></i><i></i><i></i></span><span>LAAP 账号</span></div>
+        <div class="modal-title" id="laap-modal-title">登录 LAAP</div>
+        <div class="modal-sub" id="laap-modal-sub">使用 laap.cn 统一身份登录，登录后显示你的 LAAPer 身份</div>
+        <form id="laap-form" class="modal-form">
+          <label for="laap-id">用户名或邮箱</label>
+          <input id="laap-id" name="username" autocomplete="username" required />
+          <label for="laap-pass">密码</label>
+          <input id="laap-pass" type="password" autocomplete="current-password" required />
+          <div class="modal-error" id="laap-error" hidden></div>
+          <button type="submit" id="laap-submit" class="btn primary modal-submit">登录</button>
+        </form>
+        <div class="modal-account" id="laap-account" hidden>
+          <div class="acct-name" id="laap-acct-name">—</div>
+          <div class="acct-id" id="laap-acct-id"></div>
+          <div class="acct-rows" id="laap-acct-rows"></div>
+          <div class="acct-actions">
+            <a class="btn" id="laap-acct-home" href="https://app.laap.cn/" target="_blank" rel="noreferrer">LAAP 社区</a>
+            <button class="btn" id="laap-logout" type="button">退出登录</button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <span>还没有账号？</span><a href="https://app.laap.cn/login" target="_blank" rel="noreferrer">去 LAAP 社区注册</a>
+          <span>·</span><a href="https://laap.cn" target="_blank" rel="noreferrer">laap.cn</a>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

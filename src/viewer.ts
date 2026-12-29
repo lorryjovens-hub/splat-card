@@ -13,7 +13,9 @@ uniform vec3 uCamPos;
 uniform vec3 uCamX;
 uniform vec3 uCamY;
 uniform vec3 uCamZ;
-uniform float uFocal;
+uniform float uFocalX;
+uniform float uFocalY;
+uniform vec2 uCenter;
 uniform vec2 uViewport;
 
 in vec2 aCorner;
@@ -40,8 +42,8 @@ void main() {
   }
   float iz = 1.0 / pc.z;
   // 屏幕空间雅可比（像素单位，y 向下）
-  vec3 j0 = vec3(uFocal * iz, 0.0, -uFocal * pc.x * iz * iz);
-  vec3 j1 = vec3(0.0, -uFocal * iz, uFocal * pc.y * iz * iz);
+  vec3 j0 = vec3(uFocalX * iz, 0.0, -uFocalX * pc.x * iz * iz);
+  vec3 j1 = vec3(0.0, -uFocalY * iz, uFocalY * pc.y * iz * iz);
   float xx = d1.x, xy = d1.y, xz = d1.z, yy = d1.w, yz = d2.x, zz = d2.y;
   vec3 s0 = vec3(xx * j0.x + xy * j0.y + xz * j0.z, xy * j0.x + yy * j0.y + yz * j0.z, xz * j0.x + yz * j0.y + zz * j0.z);
   vec3 s1 = vec3(xx * j1.x + xy * j1.y + xz * j1.z, xy * j1.x + yy * j1.y + yz * j1.z, xz * j1.x + yz * j1.y + zz * j1.z);
@@ -67,7 +69,7 @@ void main() {
   vColor = d3.rgb;
   vAlpha = d0.w;
 
-  vec2 centerPx = vec2(uFocal * pc.x * iz + 0.5 * uViewport.x, -uFocal * pc.y * iz + 0.5 * uViewport.y);
+  vec2 centerPx = uCenter + vec2(uFocalX * pc.x * iz, -uFocalY * pc.y * iz);
   vec2 posPx = centerPx + off;
   vec2 ndc = vec2(posPx.x / uViewport.x * 2.0 - 1.0, 1.0 - posPx.y / uViewport.y * 2.0);
   gl_Position = vec4(ndc, 0.0, 1.0);
@@ -89,6 +91,41 @@ void main() {
 
 const FOV = (32 * Math.PI) / 180;
 const MAX_TEX_WIDTH = 4096;
+/** VR 中卡片放在用户前方 1.6 米、与视线同高。 */
+const XR_SCENE_OFFSET: [number, number, number] = [0, 0, -1.6];
+
+export interface EyeCamera {
+  /** 传给着色器的“相机位置”（已扣掉场景偏移）。 */
+  origin: [number, number, number];
+  right: [number, number, number];
+  up: [number, number, number];
+  forward: [number, number, number];
+  focalX: number;
+  focalY: number;
+  centerX: number;
+  centerY: number;
+}
+
+/** 从 WebXR 的 view 变换矩阵 + 投影矩阵得到本渲染器用的相机参数。 */
+export function xrCameraFromView(
+  m: ArrayLike<number>,
+  p: ArrayLike<number>,
+  W: number,
+  H: number,
+  sceneOffset: [number, number, number] = XR_SCENE_OFFSET,
+): EyeCamera {
+  const eye: [number, number, number] = [m[12], m[13], m[14]];
+  return {
+    origin: [eye[0] - sceneOffset[0], eye[1] - sceneOffset[1], eye[2] - sceneOffset[2]],
+    right: normalize3([m[0], m[1], m[2]]),
+    up: normalize3([m[4], m[5], m[6]]),
+    forward: normalize3([-m[8], -m[9], -m[10]]),
+    focalX: p[0] * (W * 0.5),
+    focalY: p[5] * (H * 0.5),
+    centerX: W * 0.5 - p[8] * (W * 0.5),
+    centerY: H * 0.5 + p[9] * (H * 0.5),
+  };
+}
 
 export class SplatViewer {
   private gl: WebGL2RenderingContext;
@@ -129,6 +166,12 @@ export class SplatViewer {
   private pinchStart = 0;
   private pinchDist = 0;
 
+  // WebXR
+  private xrSession: XRSession | null = null;
+  private xrRefSpace: XRReferenceSpace | null = null;
+  private xrLayer: XRWebGLLayer | null = null;
+  private xrChangeCb: ((active: boolean) => void) | null = null;
+
   constructor(private canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
       antialias: false,
@@ -145,7 +188,7 @@ export class SplatViewer {
     const gl2 = gl;
     this.cornerAttr = gl2.getAttribLocation(this.program, 'aCorner');
     this.indexAttr = gl2.getAttribLocation(this.program, 'aIndex');
-    for (const name of ['uData', 'uTexW', 'uCamPos', 'uCamX', 'uCamY', 'uCamZ', 'uFocal', 'uViewport']) {
+    for (const name of ['uData', 'uTexW', 'uCamPos', 'uCamX', 'uCamY', 'uCamZ', 'uFocalX', 'uFocalY', 'uCenter', 'uViewport']) {
       this.loc[name] = gl2.getUniformLocation(this.program, name);
     }
 
@@ -186,6 +229,135 @@ export class SplatViewer {
   onFrameStats(cb: (fps: number) => void): void {
     this.onStats = cb;
   }
+
+  onXRChange(cb: (active: boolean) => void): void {
+    this.xrChangeCb = cb;
+  }
+
+  get xrActive(): boolean {
+    return this.xrSession !== null;
+  }
+
+  /** 浏览器/头显是否支持 immersive-vr（Quest Browser、PICO Browser、Wolvic 都支持）。 */
+  static async isVRSupported(): Promise<boolean> {
+    const xr = (navigator as unknown as { xr?: XRSystem }).xr;
+    if (!xr || typeof xr.isSessionSupported !== 'function') return false;
+    try {
+      return await xr.isSessionSupported('immersive-vr');
+    } catch {
+      return false;
+    }
+  }
+
+  async enterVR(): Promise<void> {
+    const xr = (navigator as unknown as { xr?: XRSystem }).xr;
+    if (!xr) throw new Error('当前浏览器不支持 WebXR，请用头显自带浏览器（PICO Browser / Meta Quest Browser）打开');
+    if (this.xrSession) return;
+    const session = await xr.requestSession('immersive-vr', {
+      optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'],
+    });
+    try {
+      await this.gl.makeXRCompatible();
+      const layer = new XRWebGLLayer(session, this.gl, {
+        antialias: false,
+        alpha: false,
+        depth: false,
+        stencil: false,
+        ignoreDepthValues: true,
+      });
+      session.updateRenderState({ baseLayer: layer });
+      const refSpace = (await session.requestReferenceSpace('local')) as XRReferenceSpace;
+      this.xrSession = session;
+      this.xrLayer = layer;
+      this.xrRefSpace = refSpace;
+      session.addEventListener('end', this.onXRSessionEnd);
+      // 暂停 2D 的 rAF 循环，改由 XR 会话驱动
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.xrChangeCb?.(true);
+      session.requestAnimationFrame(this.xrFrame);
+    } catch (err) {
+      try {
+        await session.end();
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
+
+  async exitVR(): Promise<void> {
+    if (this.xrSession) {
+      try {
+        await this.xrSession.end();
+      } catch {
+        // 某些运行时在头显里 end() 会抛，忽略
+      }
+    }
+  }
+
+  private onXRSessionEnd = (): void => {
+    this.xrSession = null;
+    this.xrRefSpace = null;
+    this.xrLayer = null;
+    this.xrChangeCb?.(false);
+    this.lastTime = 0;
+    if (!this.raf) this.raf = requestAnimationFrame(this.loop);
+  };
+
+  private xrFrame = (time: DOMHighResTimeStamp, frame: XRFrame): void => {
+    const session = this.xrSession;
+    const layer = this.xrLayer;
+    const refSpace = this.xrRefSpace;
+    if (!session || !layer || !refSpace) return;
+    session.requestAnimationFrame(this.xrFrame);
+
+    // 手柄摇杆：左右/上下转动观察角度（xr-standard: axes[2], axes[3]）
+    for (const src of session.inputSources) {
+      const gp = src.gamepad;
+      if (gp && gp.axes.length >= 4) {
+        const x = gp.axes[2] ?? 0;
+        const y = gp.axes[3] ?? 0;
+        if (Math.abs(x) > 0.15) this.yaw -= x * 0.035;
+        if (Math.abs(y) > 0.15) this.pitch = clamp(this.pitch + y * 0.035, -1.2, 1.2);
+      }
+    }
+
+    const pose = frame.getViewerPose(refSpace);
+    if (!pose) return;
+    const gl = this.gl;
+    const g = this.gaussians;
+    if (!g || !g.count) return;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
+    gl.clearColor(0.039, 0.043, 0.055, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.dataTex);
+    gl.uniform1i(this.loc.uData, 0);
+    gl.uniform1i(this.loc.uTexW, this.texWidth);
+    gl.bindVertexArray(this.vao);
+
+    const t = (typeof time === 'number' ? time : performance.now()) / 1000;
+    for (const view of pose.views) {
+      const vp = layer.getViewport(view);
+      if (!vp) continue;
+      // XR 视角用 view 变换矩阵 + 投影矩阵驱动，兼容非对称视锥
+      const W = vp.width;
+      const H = vp.height;
+      const cam = xrCameraFromView(view.transform.matrix, view.projectionMatrix, W, H);
+      gl.viewport(vp.x, vp.y, W, H);
+      this.drawSplats(cam, W, H, t, true);
+    }
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  };
 
   private createProgram(vs: string, fs: string): WebGLProgram {
     const gl = this.gl;
@@ -360,24 +532,14 @@ export class SplatViewer {
       this.fpsAccum = 0;
       this.onStats?.(this.fps);
     }
+    if (this.xrSession) return;
     if (!this.gaussians || !this.gaussians.count) return;
     if (!this.autoRotate && !this.dirty) return;
     this.renderNow(now / 1000);
   };
 
-  /** 立即渲染一帧（导出截图用）。 */
-  renderNow(t: number): void {
-    const g = this.gaussians;
-    const gl = this.gl;
-    if (!g || !g.count) {
-      gl.clearColor(0.04, 0.045, 0.06, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      return;
-    }
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    if (w < 2 || h < 2) return;
-
+  /** 2D 视角的相机（轨道相机）。 */
+  private orbitCamera(t: number): EyeCamera {
     const yaw = this.yaw + (this.autoRotate ? 0.2 * Math.sin(t * 0.5) : 0);
     const pitch = clamp(this.pitch + (this.autoRotate ? 0.05 * Math.sin(t * 0.37 + 1) : 0), -1.45, 1.45);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -390,42 +552,80 @@ export class SplatViewer {
     const f = normalize3([tx - eye[0], ty - eye[1], tz - eye[2]]);
     const xc = normalize3(cross3([0, 1, 0], f));
     const yc = cross3(f, xc);
+    const h = this.canvas.height;
+    const focal = (0.5 * h) / Math.tan(FOV / 2);
+    return {
+      origin: eye,
+      right: xc,
+      up: yc,
+      forward: f,
+      focalX: focal,
+      focalY: focal,
+      centerX: this.canvas.width * 0.5,
+      centerY: h * 0.5,
+    };
+  }
+
+  /** 用 EyeCamera 绘制所有高斯；W×H 是该视口的像素尺寸。 */
+  private drawSplats(cam: EyeCamera, W: number, H: number, t: number, forceSort: boolean): void {
+    const g = this.gaussians;
+    const gl = this.gl;
+    if (!g || !g.count) return;
 
     // 相机方向变化才重排；高斯很多时降低排序频率
+    const f = cam.forward;
     const moved = Math.abs(f[0] - this.lastF[0]) + Math.abs(f[1] - this.lastF[1]) + Math.abs(f[2] - this.lastF[2]) > 1e-5;
     const sortEvery = g.count > 400000 ? 4 : g.count > 150000 ? 2 : 1;
     this.sortCounter++;
-    if (this.dirty || (moved && this.sortCounter >= sortEvery)) {
-      this.sorter!.sort(g.centers, eye, f);
+    if (forceSort || this.dirty || (moved && this.sortCounter >= sortEvery)) {
+      this.sorter!.sort(g.centers, cam.origin, cam.forward);
       this.indexData.set(this.sorter!.order);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.indexVbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.indexData);
-      this.lastF = f;
+      this.lastF = cam.forward;
       this.sortCounter = 0;
-      this.dirty = false;
+      if (!forceSort) this.dirty = false;
     }
 
+    gl.uniform1i(this.loc.uData, 0);
+    gl.uniform1i(this.loc.uTexW, this.texWidth);
+    gl.uniform3f(this.loc.uCamPos, cam.origin[0], cam.origin[1], cam.origin[2]);
+    gl.uniform3f(this.loc.uCamX, cam.right[0], cam.right[1], cam.right[2]);
+    gl.uniform3f(this.loc.uCamY, cam.up[0], cam.up[1], cam.up[2]);
+    gl.uniform3f(this.loc.uCamZ, cam.forward[0], cam.forward[1], cam.forward[2]);
+    gl.uniform1f(this.loc.uFocalX, cam.focalX);
+    gl.uniform1f(this.loc.uFocalY, cam.focalY);
+    gl.uniform2f(this.loc.uCenter, cam.centerX, cam.centerY);
+    gl.uniform2f(this.loc.uViewport, W, H);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, g.count);
+    void t;
+  }
+
+  /** 立即渲染一帧 2D 画面（导出截图用）。XR 会话期间由 xrFrame 驱动。 */
+  renderNow(t: number): void {
+    const gl = this.gl;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    if (w < 2 || h < 2) return;
+    const g = this.gaussians;
+    if (!g || !g.count) {
+      gl.clearColor(0.04, 0.045, 0.06, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      return;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.clearColor(0.039, 0.043, 0.055, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
     gl.useProgram(this.program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.dataTex);
-    gl.uniform1i(this.loc.uData, 0);
-    gl.uniform1i(this.loc.uTexW, this.texWidth);
-    gl.uniform3f(this.loc.uCamPos, eye[0], eye[1], eye[2]);
-    gl.uniform3f(this.loc.uCamX, xc[0], xc[1], xc[2]);
-    gl.uniform3f(this.loc.uCamY, yc[0], yc[1], yc[2]);
-    gl.uniform3f(this.loc.uCamZ, f[0], f[1], f[2]);
-    gl.uniform1f(this.loc.uFocal, (0.5 * h) / Math.tan(FOV / 2));
-    gl.uniform2f(this.loc.uViewport, w, h);
-
     gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, g.count);
+    this.drawSplats(this.orbitCamera(t), w, h, t, false);
     gl.bindVertexArray(null);
   }
 

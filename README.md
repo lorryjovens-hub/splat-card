@@ -1,8 +1,39 @@
-# SplatCard · 单张图变 3D 高斯卡片
+# SplatCard · 单张图变 3D 高斯卡片（LAAP 生态项目）
 
-导入一张图片，在浏览器里生成 **3D 高斯泼溅（3D Gaussian Splatting）** 卡片：拖动旋转有视差、能导出 `.ply` / `.splat`，手机也能跑。
+导入一张图片，在浏览器里生成 **3D 高斯泼溅（3D Gaussian Splatting）** 卡片：拖动旋转有视差、能进入 **VR（WebXR）** 在头显里看、能导出 `.ply` / `.splat`，手机也能跑。
 
-在线地址（GitHub Pages 部署后）：<https://lorryjovens-hub.github.io/splat-card/>
+- 在线地址：<https://lorryjovens-hub.github.io/splat-card/>（LAAP 域名 `https://splat.laap.cn` 待 DNS 记录就绪，见「部署」）
+- LAAP 官网：<https://laap.cn> · 统一账号：<https://app.laap.cn>（laap.cn 身份服务）
+- 生态登记：LAAP-Ecosystem- 的 `docs/PROJECT_REGISTRY.md`
+
+## LAAP 账号登录
+
+顶部「登录」按钮走 **LAAP 统一身份**（与 laap.cn / app.laap.cn 同一套账号，实现见 `laap--official` 的 `convex/UNIFIED_IDENTITY_PROTOCOL.md`）：
+
+- `POST https://www.laap.cn/api/v1/auth/login`（`username_or_email` + `password`）→ `access_token` / `refresh_token`
+- `GET  https://www.laap.cn/api/v1/auth/me`（Bearer）→ 账号 + `laaper_id` + 身体清单（`bodies` / `body_count`）
+- `POST /api/v1/auth/refresh` 自动续期；`POST /api/v1/auth/logout` 退出
+- 会话保存在浏览器 `localStorage`（键 `splatcard.laap.session`），刷新后自动恢复；网络异常时保留本地会话
+- 登录后账号面板显示用户名、邮箱、LAAPer ID、身体数量/在线数、等级
+- 没有 LAAP 账号会跳转到 app.laap.cn 注册（本网站不保存密码）
+
+> 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
+
+## 在 VR 头显里看（WebXR）
+
+站点已内置 **WebXR `immersive-vr`** 入口（「进入 VR」按钮），PICO 与 Meta Quest 的系统浏览器都支持，无需安装 SDK：
+
+- PICO 4 Ultra 用 **PICO Browser** 打开站点 → 点「进入 VR」
+- Meta Quest 3 / 3S 用 **Quest Browser** 打开站点 → 点「进入 VR」
+- 卡片悬在眼前 1.6 米、与视线同高；转头看全卡片；**手柄摇杆**左右绕转观察（`xr-standard` 的 `axes[2]/axes[3]`）
+- 每只眼睛独立投影/排序/绘制（`xrCameraFromView` 支持非对称视锥与主点偏移）
+- 不支持的浏览器会提示原因；按系统 Home 键退出沉浸会话后回到网页
+
+完整调研（PICO / Meta 硬件生态、SDK 选型、上架流程、路线图）见 [`docs/VR_PICO_META.md`](docs/VR_PICO_META.md)。要点：
+
+- 近路：**WebXR + PWA**（Meta Horizon Store 支持 2D / 沉浸式 WebXR PWA；PICO 正式支持 Web App）
+- 原生路线：PICO 用 **PICO Unity OpenXR SDK / PICO Spatial SDK**；Meta 用 **Meta XR SDK / OpenXR（Unity）**
+- 头显里先用「快速」画质验证帧率（约 5 万高斯，双眼 10 万实例/帧）
 
 ## 视频里是怎么做到的？
 
@@ -53,8 +84,9 @@ pnpm preview
 测试：
 
 ```bash
-pnpm test      # vitest：归一化/高斯构建/排序/PLY 往返/SPLAT 编码
+pnpm test      # vitest：21 个用例（高斯/排序/PLY/SPLAT + LAAP 身份 + XR 相机）
 pnpm e2e       # 无头 Chromium 端到端（需要先 pnpm exec playwright install chromium）
+node scripts/ui-e2e.mjs  # mock 的 LAAP 登录 + IWER 模拟 Quest 进入/退出 VR
 ```
 
 `pnpm e2e` 用 SwiftShader 软件光栅化，高负载下 WebGL 可能丢上下文；以高斯数量、导出文件、控制台错误为准，画面效果请用真实 GPU 浏览器 / 手机确认（本项目已在真机 Chrome 上验证）。
@@ -102,11 +134,16 @@ src/viewer.ts         WebGL2 3DGS 渲染器（着色器 + 相机 + 交互）
 src/ply.ts            SHARP / 标准 3DGS PLY 解析与归一化
 src/export.ts         PLY / SPLAT 编码与下载
 src/sharp.ts          SHARP 后端探测与调用
+src/laap-auth.ts      LAAP 统一身份客户端（laap.cn /api/v1/auth）
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
+docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
-scripts/e2e.mjs       无头浏览器端到端
-tests/core.test.ts    单元测试
+scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
+scripts/ui-e2e.mjs    UI 端到端：mock LAAP 登录，IWER 模拟 Quest 进入/退出 VR
+tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
+tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
+tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）
 ```
 
 ## 部署（GitHub Pages）
@@ -124,11 +161,26 @@ gh api -X POST repos/<owner>/<repo>/pages --input - <<< '{"source":{"branch":"gh
 
 - 也可以改用 GitHub Actions 自动部署（需要带 `workflow` 权限的 token 或网页端操作）：新建 `.github/workflows/deploy.yml`，步骤为 `pnpm install → pnpm setup → pnpm test → pnpm build → actions/upload-pages-artifact@v3 (path: dist) → actions/deploy-pages@v4`
 - 换到别的主机：`pnpm setup && pnpm build` 后把 `dist/` 整个静态托管即可（所有路径相对）
+
+### 绑定 LAAP 域名 `splat.laap.cn`
+
+`laap.cn` 的 DNS 在 Cloudflare（官网由 Cloudflare Worker `laap-web` + Convex 提供，见 `laap--official` 的 `DEPLOY_RUNBOOK.md`）。本机没有 Cloudflare 凭据，需要两步（任一步都需要域名管理员）：
+
+1. **DNS**：在 Cloudflare → laap.cn → DNS 新增记录
+   `CNAME | splat | lorryjovens-hub.github.io | DNS only（灰云）`
+   （走 Cloudflare 代理也可以，但需 SSL/TLS 为 Full；初次接入建议先灰云验证）
+2. **GitHub Pages 自定义域**：把 `CNAME` 文件（内容 `splat.laap.cn`）放进 `gh-pages` 分支根目录（或 `dist/CNAME` 后重新部署），然后
+   `gh api -X PUT repos/lorryjovens-hub/splat-card/pages -f cname=splat.laap.cn`
+   GitHub 会校验 DNS 并签发证书（约几分钟）。
+
+> 在 DNS 生效**之前不要**先设置 Pages 自定义域：GitHub 会让原来的 `github.io` 地址跳转到 `splat.laap.cn`，而域名又解析不到，站点会短暂打不开。
+> 页面所有资源都是相对路径，切到自定义域后不需要改构建。
 - 注意：构建产物里 transformers.js 的日志字符串带一个 32 位 gist hash，GitHub 推送保护会误报为 Mistral 密钥；`scripts/patch-build.mjs` 已在 `pnpm build` 尾部把它替换成普通文字（只影响一条日志文案）
 
 ## 许可与致谢
 
 - 本仓库代码：MIT（见 `LICENSE`）
+- LAAP 统一身份：按 `laap--official` 的 `convex/UNIFIED_IDENTITY_PROTOCOL.md` 接入 `laap.cn` 的身份服务，本仓库不持有任何账号/密钥
 - [apple/ml-sharp](https://github.com/apple/ml-sharp)：Apple AMLR 许可，商用前请自查条款
 - [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2)：Small 模型 Apache-2.0；本仓库使用 `onnx-community/depth-anything-v2-small` 的 q8 量化 ONNX 权重
 - [graphdeco-inria/gaussian-splatting](https://github.com/graphdeco-inria/gaussian-splatting)：Inria 研究/非商用许可；本仓库**未使用**其代码，只兼容其 `.ply` 字段约定

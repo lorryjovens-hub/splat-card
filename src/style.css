@@ -670,3 +670,143 @@ input[type='range'] {
     text-align: left;
   }
 }
+
+
+/* ---------- LAAP account / ecosystem ---------- */
+.laap-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  color: var(--muted);
+  font-size: 12px;
+  transition: color 0.2s;
+  white-space: nowrap;
+}
+.laap-link:hover { color: var(--ink); }
+.laap-badge {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: #14101f;
+  background: linear-gradient(135deg, #cdbdff, #ffb98c);
+  font-weight: 700;
+}
+.laap-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  max-width: 160px;
+}
+.laap-account:hover { background: rgba(255, 255, 255, 0.09); }
+.laap-account.on {
+  border-color: rgba(143, 227, 192, 0.4);
+  color: #d8f7ea;
+  background: rgba(143, 227, 192, 0.08);
+}
+.laap-account #laap-account-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.laap-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; }
+.laap-account.on .laap-dot { background: var(--good); box-shadow: 0 0 8px rgba(143, 227, 192, 0.9); }
+.btn.vr { border-color: rgba(143, 227, 192, 0.4); color: #d8f7ea; background: rgba(143, 227, 192, 0.1); }
+.btn.vr.on { background: linear-gradient(135deg, #8fe3c0, #b9a5ff); color: #0c1a16; border-color: transparent; font-weight: 600; }
+.foot a { color: var(--accent); text-decoration: none; }
+.foot a:hover { text-decoration: underline; }
+
+/* ---------- modal ---------- */
+.modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal[hidden] { display: none; }
+.modal-backdrop { position: absolute; inset: 0; background: rgba(4, 5, 8, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.modal-card {
+  position: relative;
+  width: min(420px, 100%);
+  background: #0d1017;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  padding: 22px 22px 16px;
+  box-shadow: 0 40px 120px -20px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+}
+.modal-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.modal-close:hover { color: var(--ink); background: rgba(255, 255, 255, 0.12); }
+.modal-brand { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 14px; }
+.modal-brand .mark { transform: scale(0.72); transform-origin: left center; margin-right: -4px; }
+.modal-title { font-size: 19px; font-weight: 650; letter-spacing: 0.01em; }
+.modal-sub { font-size: 12.5px; color: var(--muted); line-height: 1.6; margin: 6px 0 16px; }
+.modal-form { display: flex; flex-direction: column; gap: 8px; }
+.modal-form[hidden] { display: none; }
+.modal-form label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.modal-form input {
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px 12px;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+.modal-form input:focus { border-color: rgba(185, 165, 255, 0.55); box-shadow: 0 0 0 3px rgba(185, 165, 255, 0.12); }
+.modal-submit { margin-top: 10px; padding: 11px 16px; font-size: 14px; }
+.modal-error {
+  font-size: 12px;
+  color: #ffb4a8;
+  background: rgba(255, 120, 100, 0.08);
+  border: 1px solid rgba(255, 120, 100, 0.25);
+  border-radius: 10px;
+  padding: 8px 10px;
+  line-height: 1.5;
+}
+.modal-error[hidden] { display: none; }
+.modal-account { display: flex; flex-direction: column; gap: 6px; }
+.modal-account[hidden] { display: none; }
+.acct-name { font-size: 17px; font-weight: 650; }
+.acct-id { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+.acct-rows { display: flex; flex-direction: column; gap: 2px; margin: 10px 0 6px; font-size: 12.5px; }
+.acct-rows .row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; background: rgba(255, 255, 255, 0.035); border-radius: 10px; }
+.acct-rows .row span { color: var(--muted); }
+.acct-rows .row b { font-weight: 550; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 62%; }
+.acct-actions { display: flex; gap: 8px; margin-top: 6px; }
+.acct-actions .btn { flex: 1; text-align: center; text-decoration: none; }
+.modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.modal-foot a { color: var(--accent); text-decoration: none; }
+.modal-foot a:hover { text-decoration: underline; }
+
+@media (max-width: 560px) {
+  .laap-link-text { display: none; }
+  .laap-account { max-width: 120px; padding: 6px 10px; }
+}

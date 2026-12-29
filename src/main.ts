@@ -9,6 +9,7 @@ import {
   normalizeDepth,
 } from './gaussian';
 import { detectSharp, runSharp } from './sharp';
+import { identityBase, laapLogin, laapLogout, restoreSession, type LaapSession } from './laap-auth';
 import { SplatViewer } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -56,6 +57,7 @@ let currentDepth: { imageData: ImageData; depth: Float32Array; stride: number } 
 let depthClient: DepthClient | null = null;
 let token = 0;
 let rebuildTimer = 0;
+let laapSession: LaapSession | null = null;
 
 function fmtCount(n: number): string {
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -328,7 +330,150 @@ window.addEventListener('paste', (e) => {
   }
 });
 
+// ---------- LAAP account ----------
+function renderAccountButton(): void {
+  const text = $('laap-account-text');
+  const btn = $('laap-account-btn');
+  const user = laapSession?.user;
+  if (user?.username) {
+    text.textContent = user.username;
+    btn.classList.add('on');
+  } else if (laapSession) {
+    text.textContent = 'LAAP 已登录';
+    btn.classList.add('on');
+  } else {
+    text.textContent = '登录';
+    btn.classList.remove('on');
+  }
+  btn.title = laapSession ? 'LAAP 账号' : '使用 LAAP 账号登录';
+}
+
+function setLaapError(msg: string | null): void {
+  const el = $('laap-error');
+  if (!msg) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  el.textContent = msg;
+  el.hidden = false;
+}
+
+function openLaapModal(): void {
+  $('laap-modal').hidden = false;
+  const logged = !!laapSession;
+  $('laap-form').hidden = logged;
+  $('laap-account').hidden = !logged;
+  setLaapError(null);
+  if (logged) {
+    const u = laapSession?.user || {};
+    $('laap-modal-title').textContent = 'LAAP 账号';
+    $('laap-modal-sub').textContent = '来自 laap.cn 统一身份';
+    $('laap-acct-name').textContent = typeof u.username === 'string' ? u.username : 'LAAPer';
+    $('laap-acct-id').textContent = u.laaper_id ? String(u.laaper_id) : u.id ? `ID ${String(u.id)}` : '';
+    const rows: Array<[string, string]> = [];
+    if (u.email) rows.push(['邮箱', String(u.email)]);
+    if (u.laaper_id) rows.push(['LAAPer', String(u.laaper_id)]);
+    if (typeof u.body_count === 'number') {
+      rows.push(['身体', `${u.body_count} 具${typeof u.online_count === 'number' ? `（${u.online_count} 在线）` : ''}`]);
+    }
+    if (u.tier) rows.push(['等级', String(u.tier)]);
+    const box = $('laap-acct-rows');
+    box.innerHTML = '';
+    for (const [k, v] of rows) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const ks = document.createElement('span');
+      ks.textContent = k;
+      const vb = document.createElement('b');
+      vb.textContent = v;
+      row.append(ks, vb);
+      box.appendChild(row);
+    }
+  } else {
+    $('laap-modal-title').textContent = '登录 LAAP';
+    $('laap-modal-sub').textContent = '使用 laap.cn 统一身份登录，登录后显示你的 LAAPer 身份';
+    $('laap-id').focus();
+  }
+}
+
+function closeLaapModal(): void {
+  $('laap-modal').hidden = true;
+}
+
+function wireLaap(): void {
+  $('laap-account-btn').addEventListener('click', openLaapModal);
+  $('laap-close').addEventListener('click', closeLaapModal);
+  $('laap-backdrop').addEventListener('click', closeLaapModal);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLaapModal();
+  });
+  $('laap-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $<HTMLInputElement>('laap-id').value;
+    const pass = $<HTMLInputElement>('laap-pass').value;
+    const btn = $<HTMLButtonElement>('laap-submit');
+    setLaapError(null);
+    btn.disabled = true;
+    btn.textContent = '登录中…';
+    try {
+      laapSession = await laapLogin(id, pass, identityBase());
+      $<HTMLInputElement>('laap-pass').value = '';
+      renderAccountButton();
+      openLaapModal();
+    } catch (err) {
+      setLaapError((err as Error).message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '登录';
+    }
+  });
+  $('laap-logout').addEventListener('click', async () => {
+    await laapLogout(laapSession, identityBase());
+    laapSession = null;
+    renderAccountButton();
+    openLaapModal();
+  });
+}
+
+async function restoreLaap(): Promise<void> {
+  try {
+    laapSession = await restoreSession(identityBase());
+  } catch {
+    laapSession = null;
+  }
+  renderAccountButton();
+}
+
+// ---------- WebXR ----------
+async function setupVR(): Promise<void> {
+  const btn = $<HTMLButtonElement>('btn-vr');
+  viewer.onXRChange((active) => {
+    btn.classList.toggle('on', active);
+    btn.textContent = active ? '退出 VR' : '进入 VR';
+  });
+  btn.addEventListener('click', async () => {
+    if (viewer.xrActive) {
+      await viewer.exitVR();
+      return;
+    }
+    try {
+      showNotice(null);
+      if (!(await SplatViewer.isVRSupported())) {
+        showNotice('当前浏览器不支持 WebXR VR 会话。请用头显自带浏览器（PICO Browser / Meta Quest Browser）打开本站，再点「进入 VR」。');
+        return;
+      }
+      await viewer.enterVR();
+    } catch (err) {
+      showNotice(`进入 VR 失败：${(err as Error).message}`);
+    }
+  });
+}
+
 async function boot(): Promise<void> {
+  // 账号 UI 不依赖 WebGL：即使设备不支持 3D 渲染，登录/账号面板也要可用
+  wireLaap();
+  void restoreLaap();
   showOverlay('初始化 3D 渲染…');
   let lastErr: unknown = null;
   // 某些环境 GPU 进程启动慢，第一次 getContext 可能拿不到上下文，重试几次
@@ -357,6 +502,7 @@ async function boot(): Promise<void> {
   updateEngineUI();
   setAuto(autoOn);
   $('depth-val').textContent = depthScale.toFixed(2);
+  void setupVR();
 
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;
