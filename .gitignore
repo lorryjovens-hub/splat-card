@@ -10,3 +10,4 @@ screenshots/debug*.png
 *.log
 __pycache__/
 *.pyc
+public/__blank.html

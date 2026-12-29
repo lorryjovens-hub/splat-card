@@ -10,6 +10,7 @@ import {
 } from './gaussian';
 import { detectSharp, runSharp } from './sharp';
 import { identityBase, laapLogin, laapLogout, restoreSession, type LaapSession } from './laap-auth';
+import { HandController } from './gesture';
 import { SplatViewer } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -58,6 +59,7 @@ let depthClient: DepthClient | null = null;
 let token = 0;
 let rebuildTimer = 0;
 let laapSession: LaapSession | null = null;
+let handController: HandController | null = null;
 
 function fmtCount(n: number): string {
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -470,6 +472,62 @@ async function setupVR(): Promise<void> {
   });
 }
 
+// ---------- 隔空手势（MediaPipe Hand Landmarker） ----------
+async function toggleGesture(): Promise<void> {
+  const btn = $<HTMLButtonElement>('btn-gesture');
+  const panel = $('gesture-panel');
+  const status = $('gesture-status');
+  if (handController?.active) {
+    handController.stop();
+    btn.classList.remove('on');
+    btn.textContent = '隔空手势';
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  status.textContent = '正在启动摄像头…';
+  try {
+    if (!handController) {
+      handController = new HandController({
+        baseUrl,
+        video: $<HTMLVideoElement>('gesture-video'),
+        canvas: $<HTMLCanvasElement>('gesture-canvas'),
+        events: {
+          onMove: (dx, dy) => viewer.orbitBy(dx * 320, dy * 320),
+          onZoom: (factor) => viewer.zoomBy(factor),
+          onToggleAuto: () => setAuto(!autoOn),
+          onReset: () => viewer.resetView(),
+          onStatus: ({ hands, gesture, fps }) => {
+            status.textContent = gesture.startsWith('手势模型加载失败')
+              ? gesture
+              : gesture.startsWith('正在加载')
+                ? gesture
+                : hands > 0
+                  ? `${gesture} · ${fps.toFixed(0)}fps`
+                  : '举起手试试';
+            if (gesture.startsWith('手势模型加载失败')) {
+              showNotice(`隔空手势不可用：${gesture.replace('手势模型加载失败：', '')}`);
+              btn.classList.remove('on');
+              btn.textContent = '隔空手势';
+              panel.hidden = true;
+            }
+          },
+        },
+      });
+    }
+    await handController.start();
+    btn.classList.add('on');
+    btn.textContent = '关闭手势';
+    status.textContent = '举起手试试';
+  } catch (err) {
+    panel.hidden = true;
+    btn.classList.remove('on');
+    btn.textContent = '隔空手势';
+    showNotice(`无法开启隔空手势：${(err as Error).message}`);
+    handController?.stop();
+  }
+}
+
 async function boot(): Promise<void> {
   // 账号 UI 不依赖 WebGL：即使设备不支持 3D 渲染，登录/账号面板也要可用
   wireLaap();
@@ -503,6 +561,7 @@ async function boot(): Promise<void> {
   setAuto(autoOn);
   $('depth-val').textContent = depthScale.toFixed(2);
   void setupVR();
+  $('btn-gesture').addEventListener('click', () => void toggleGesture());
 
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;

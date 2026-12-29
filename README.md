@@ -1,6 +1,6 @@
 # SplatCard · 单张图变 3D 高斯卡片（LAAP 生态项目）
 
-导入一张图片，在浏览器里生成 **3D 高斯泼溅（3D Gaussian Splatting）** 卡片：拖动旋转有视差、能进入 **VR（WebXR）** 在头显里看、能导出 `.ply` / `.splat`，手机也能跑。
+导入一张图片，在浏览器里生成 **3D 高斯泼溅（3D Gaussian Splatting）** 卡片：拖动旋转有视差、能用**摄像头隔空手势**操作（MediaPipe 手部关键点）、能进入 **VR（WebXR）** 在头显里看、能导出 `.ply` / `.splat`，手机也能跑。
 
 - 在线地址：<https://lorryjovens-hub.github.io/splat-card/>（LAAP 域名 `https://splat.laap.cn` 待 DNS 记录就绪，见「部署」）
 - LAAP 官网：<https://laap.cn> · 统一账号：<https://app.laap.cn>（laap.cn 身份服务）
@@ -18,6 +18,22 @@
 - 没有 LAAP 账号会跳转到 app.laap.cn 注册（本网站不保存密码）
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
+
+## 隔空手势（MediaPipe Hand Landmarker）
+
+点底部 **「隔空手势」** 开启摄像头（HTTPS 或 localhost 才行，只在本机处理、关闭即释放）：
+
+| 手势 | 动作 |
+| --- | --- |
+| 单手捏合（拇指+食指）并移动 | 拖动旋转卡片 |
+| 双手都捏合，拉开 / 合拢 | 拉近放大 / 推远 |
+| 张开五指保持约 0.6 秒 | 切换自动旋转 |
+| 握拳保持约 0.6 秒 | 重置视角 |
+
+- 模型：Google **MediaPipe Hand Landmarker**（`@mediapipe/tasks-vision` 1.5.0 运行时 + float16 模型，21 关键点/手，最多 2 手），资源本地托管在 `public/models/mediapipe/`，CPU 委托实时推理
+- 代码：`src/gesture.ts`（纯函数 `classifyHandPose` + `HandController`：摄像头 → `detectForVideo` → 状态机 → `viewer.orbitBy / zoomBy / resetView`）；预览面板画镜像视频 + 骨架 + 当前手势/帧率
+- 灵感来自开源项目 [xibihe/PinchDrop](https://github.com/xibihe/PinchDrop)（Vision Pro 上「捏起颜色、张手展开高斯场景」）；我们把它做成了纯网页版，无需预烘焙模型
+- 完整说明、阈值、隐私、测试与 VR 内 WebXR hand-tracking 的演进方向见 [`docs/GESTURE.md`](docs/GESTURE.md)
 
 ## 在 VR 头显里看（WebXR）
 
@@ -59,6 +75,7 @@
 - 每个采样点按深度梯度求表面法线，生成切于表面的盘状高斯（尺度、旋转四元数、协方差）
 - 自写 WebGL2 3DGS 渲染器：EWA 协方差投影 `JΣJᵀ + 0.3I`、2×2 特征分解成各向异性 splat、每帧计数排序（远→近）、alpha 混合、超大 splat 钳制
 - 交互：拖动旋转、滚轮/双指缩放、双击复位、自动摇摆
+- **隔空手势**：摄像头 + Google MediaPipe Hand Landmarker（每手 21 点，最多 2 只手）—— 单手捏合拖动旋转、双手捏合开合缩放、张开五指保持 0.6s 切换自动旋转、握拳 0.6s 重置；视频只在本机，面板显示镜像预览 + 骨架
 - 导出：`.ply`（3DGS 标准格式，SuperSplat / gsplat 可读）、`.splat`（每点 32 字节）、PNG 截图
 - 立体感滑杆（实时重建）、画质三档、引擎切换（自动探测 SHARP 后端）
 - 深度模型加载失败时自动回退到「亮度 + 径向」轻量深度，页面仍可玩
@@ -70,8 +87,8 @@
 
 ```bash
 pnpm install
-pnpm setup     # 下载 27MB 深度模型到 public/models/（不提交进 git）
-pnpm dev       # http://localhost:5173
+pnpm setup     # 下载深度模型（27MB）+ MediaPipe 手势运行时（bundle + wasm + 模型，约 22MB）到 public/models/
+pnpm dev       # http://localhost:5173（http://localhost 才能用摄像头）
 ```
 
 构建与预览：
@@ -84,9 +101,10 @@ pnpm preview
 测试：
 
 ```bash
-pnpm test      # vitest：21 个用例（高斯/排序/PLY/SPLAT + LAAP 身份 + XR 相机）
+pnpm test      # vitest：26 个用例（高斯/排序/PLY/SPLAT + LAAP 身份 + XR 相机 + 手势分类）
 pnpm e2e       # 无头 Chromium 端到端（需要先 pnpm exec playwright install chromium）
 node scripts/ui-e2e.mjs  # mock 的 LAAP 登录 + IWER 模拟 Quest 进入/退出 VR
+node scripts/gesture-e2e.mjs  # 假摄像头手势烟测（需先 pnpm build? 不需要，走 dev server）
 ```
 
 `pnpm e2e` 用 SwiftShader 软件光栅化，高负载下 WebGL 可能丢上下文；以高斯数量、导出文件、控制台错误为准，画面效果请用真实 GPU 浏览器 / 手机确认（本项目已在真机 Chrome 上验证）。
@@ -135,15 +153,20 @@ src/ply.ts            SHARP / 标准 3DGS PLY 解析与归一化
 src/export.ts         PLY / SPLAT 编码与下载
 src/sharp.ts          SHARP 后端探测与调用
 src/laap-auth.ts      LAAP 统一身份客户端（laap.cn /api/v1/auth）
+src/gesture.ts        隔空手势：MediaPipe Hand Landmarker + 手势分类/状态机
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
+docs/GESTURE.md       隔空手势集成说明（PinchDrop 灵感 / MediaPipe / 手势映射）
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
+scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public/models/mediapipe
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
 scripts/ui-e2e.mjs    UI 端到端：mock LAAP 登录，IWER 模拟 Quest 进入/退出 VR
+scripts/gesture-e2e.mjs 假摄像头手势烟测（MediaPipe 加载 + 检测循环）
 tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
 tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
 tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）
+tests/gesture.test.ts 手势分类（张开/捏合/握拳/指向）
 ```
 
 ## 部署（GitHub Pages）

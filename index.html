@@ -37,6 +37,12 @@
               <div class="stat-line"><b id="stat-count">0</b> 个高斯 · <span id="stat-res">—</span></div>
               <div class="hint">拖动旋转 · 滚轮/双指缩放 · 双击复位</div>
             </div>
+            <div class="gesture-panel" id="gesture-panel" hidden>
+              <canvas id="gesture-canvas" width="320" height="240"></canvas>
+              <div class="gesture-status" id="gesture-status">正在启动摄像头…</div>
+              <div class="gesture-hint">捏合拖动 · 双手开合缩放 · 张开 0.6s 切换自动旋转 · 握拳 0.6s 重置</div>
+            </div>
+            <video id="gesture-video" class="gesture-video" playsinline muted></video>
             <div class="overlay" id="overlay" hidden>
               <div class="spinner"></div>
               <div class="overlay-title" id="overlay-title">准备中…</div>
@@ -54,6 +60,7 @@
             <button id="btn-splat" class="btn">导出 .SPLAT</button>
             <button id="btn-png" class="btn">保存 PNG</button>
             <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
+            <button id="btn-gesture" class="btn gesture" title="用摄像头隔空手势操作（MediaPipe 手部识别）">隔空手势</button>
           </div>
         </section>
 

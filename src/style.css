@@ -810,3 +810,66 @@ input[type='range'] {
   .laap-link-text { display: none; }
   .laap-account { max-width: 120px; padding: 6px 10px; }
 }
+
+
+/* ---------- 隔空手势 ---------- */
+.btn.gesture { border-color: rgba(255, 178, 122, 0.4); color: #ffe1c4; background: rgba(255, 178, 122, 0.08); }
+.btn.gesture.on {
+  background: linear-gradient(135deg, #ffb27a, #ff8f5e);
+  color: #1c1208;
+  border-color: transparent;
+  font-weight: 600;
+}
+.gesture-panel {
+  position: absolute;
+  right: 14px;
+  bottom: 40px;
+  width: 200px;
+  padding: 8px 8px 7px;
+  border-radius: 14px;
+  background: rgba(10, 12, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 4;
+  pointer-events: none;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+.gesture-panel[hidden] { display: none; }
+.gesture-panel canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 9px;
+  background: #06070a;
+  object-fit: cover;
+}
+.gesture-status {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--good);
+  font-family: var(--mono);
+  line-height: 1.35;
+  min-height: 15px;
+}
+.gesture-hint {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.gesture-video {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+@media (max-width: 560px) {
+  .gesture-panel { width: 148px; right: 10px; bottom: 34px; padding: 6px; border-radius: 12px; }
+  .gesture-status { font-size: 10px; }
+  .gesture-hint { display: none; }
+}

@@ -93,9 +93,10 @@
 
 ## 四、路线图（建议）
 
-- **P0（已完成）**：WebXR 入口 + 逐眼投影 + 摇杆观察；LAAP 统一身份登录；LAAP 生态标识。
+- **P0（已完成）**：WebXR 入口 + 逐眼投影 + 摇杆观察；LAAP 统一身份登录；LAAP 生态标识；隔空手势（MediaPipe Hand Landmarker，摄像头 21 点：捏合拖动 / 双手缩放 / 张开切换自动旋转 / 握拳复位）。
 - **P1（1–2 周）**：
   - `splat.laap.cn` 上线（Cloudflare DNS CNAME → GitHub Pages，见 README「部署」）；
+  - 隔空手势（摄像头 MediaPipe Hand Landmarker）已上线网页版（见 `docs/GESTURE.md`）；头显内改用 **WebXR hand-tracking**（`optionalFeatures: ['hand-tracking']` + `frame.getJointPose`，与手势动作共用 `onMove/onZoom/onToggleAuto/onReset` 回调）；
   - PWA：manifest、图标、Service Worker（离线打开外壳 + 缓存模型/wasm）、`display: standalone`；
   - 头显实测与自动画质（按设备/帧率切换高斯数量）；
   - VR 内的轻量 UI（退出、换图、画质），或在退出后回网页操作；

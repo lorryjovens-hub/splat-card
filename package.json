@@ -10,11 +10,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "fetch-model": "node scripts/fetch-model.mjs",
-    "setup": "node scripts/fetch-model.mjs",
+    "setup": "node scripts/fetch-model.mjs && node scripts/fetch-mediapipe.mjs",
     "e2e": "node scripts/e2e.mjs",
     "sharp": "python3 server/sharp_server.py --sharp-repo third_party/ml-sharp --port 8787",
     "sharp:mock": "python3 server/sharp_server.py --mock --port 8787",
-    "e2e:ui": "node scripts/ui-e2e.mjs"
+    "e2e:ui": "node scripts/ui-e2e.mjs",
+    "fetch-mediapipe": "node scripts/fetch-mediapipe.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.4.0",

@@ -520,6 +520,20 @@ export class SplatViewer {
     this.dirty = true;
   }
 
+  /** 外部驱动（隔空手势）：屏幕像素等效位移，向右/向下为正 */
+  orbitBy(dx: number, dy: number): void {
+    this.yaw -= dx * 0.006;
+    this.pitch = clamp(this.pitch + dy * 0.006, -1.2, 1.2);
+    this.dirty = true;
+  }
+
+  /** 外部驱动（隔空手势）：factor > 1 拉近（相机距离变小） */
+  zoomBy(factor: number): void {
+    if (!(factor > 0)) return;
+    this.dist = clamp(this.dist / factor, this.fitDist * 0.35, this.fitDist * 4);
+    this.dirty = true;
+  }
+
   private loop = (now: number): void => {
     this.raf = requestAnimationFrame(this.loop);
     const dt = this.lastTime ? now - this.lastTime : 16;

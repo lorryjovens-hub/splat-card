@@ -1,0 +1,63 @@
+# 隔空手势：MediaPipe Hand Landmarker 集成
+
+> 2026-12 实现 · 摄像头隔空操作 SplatCard 的 3D 卡片。
+
+## 灵感：PinchDrop
+
+截图里的开源项目是 [xibihe/PinchDrop](https://github.com/xibihe/PinchDrop)（希彼赫，Apple Vision Pro 应用 + Mac 预览）：一张原始照片 + 一个**预先准备好的 3D 高斯场景**，在 Vision Pro 里"捏起照片里的颜色、张手展开场景"，本质是空间投送（AirDrop）玩法，需要 visionOS 26 SDK 与 Tesla/高斯模型素材；社区已有 PICO Space Pro 移植（PinchDrop_PSP，支持 SOG/PLY/SPLAT）和 Quest 版在开发。
+
+我们把它搬到**纯网页**里：不需要 Vision Pro，也不依赖预烘焙的高斯模型——卡片本身由本站即时生成（Depth Anything V2 + WebGL2 3DGS 或 SHARP 后端），手势用摄像头 + Google MediaPipe 在浏览器里实时识别，手机/电脑都能玩；戴头显时则走 WebXR（见 `docs/VR_PICO_META.md`）。
+
+## 用的模型
+
+- **Google MediaPipe Hand Landmarker**（`@mediapipe/tasks-vision` 1.5.0 的浏览器运行时）：单帧输出**每只手 21 个关键点**（手腕、五指各关节、指尖），支持最多 2 只手、视频流模式 `detectForVideo`
+- 资源全部**本地托管**在 `public/models/mediapipe/`（运行时由 `pnpm setup` 下载，不进 git）：
+  - `vision_bundle.mjs`（168KB，MediaPipe Tasks Web 运行时，动态 import）
+  - `wasm/vision_wasm_internal.js` + `wasm/vision_wasm_internal.wasm`（14MB，XNNPACK CPU 推理）
+  - `hand_landmarker.task`（7.8MB，float16 手部关键点模型）
+- **CPU 委托**：GPU 委托在软件渲染/纹理上限小的设备上会直接 abort wasm（且同页无法回退）；CPU 委托在手机上足以实时（每帧十几毫秒量级），无头测试也能跑通。
+
+## 手势 → 操作
+
+识别逻辑在 `src/gesture.ts`：
+- `classifyHandPose(landmarks)` 是**纯函数**：用掌尺度（手腕→中指 MCP）归一化，算捏合比（拇指尖–食指尖距离 / 掌尺度）、伸出手指数、掌心/捏合点；
+- `HandController`：`getUserMedia` → `HandLandmarker` → 每帧 `detectForVideo` → 状态机 → 回调；预览画布画镜像画面 + 骨架 + 状态文字。
+
+| 手势 | 判定 | 动作 |
+| --- | --- | --- |
+| 单手捏合 + 移动 | 捏合比 < 0.42 | 拖动旋转卡片（`viewer.orbitBy`） |
+| 双手都捏合、开合 | 两捏合点距离变化比例 | 缩放（分开 = 拉近，`viewer.zoomBy`） |
+| 张开五指保持约 0.6s | 4 指伸展 | 切换自动旋转 |
+| 握拳保持约 0.6s | 0 指伸展 | 重置视角 |
+
+- 坐标做了**自拍镜像**：手往右移，卡片跟着往右转（与屏幕方向一致）
+- 阈值集中在 `src/gesture.ts`（`pinchRatio < 0.42`、伸展判定 `× 1.12`、`HOLD_MS = 600`），可按实际手感调
+- 一次只处理优先级最高的动作：双手捏合缩放时不再触发单手拖动
+
+## 隐私与权限
+
+- 摄像头**只在点「隔空手势」按钮时开启**，再点（或在面板关闭时）立即 `track.stop()` 并清空 `srcObject`；关闭后不残留任何视频
+- 视频帧只在本机内存里喂给 MediaPipe，**不上传、不录制、不落盘**
+- 需要 **HTTPS 或 localhost**（浏览器 `getUserMedia` 的硬性要求）；首次使用会弹摄像头权限
+- 面板打开时显示镜像预览、骨架与当前手势 + 检测帧率（fps）
+
+## 怎么试
+
+1. 打开站点（HTTPS / localhost）→ 等示例卡片出来（或换一张自己的图）
+2. 点底部 **「隔空手势」** → 允许摄像头 → 把手举到镜头前约 0.5–1 米
+3. 捏合（拇指+食指像捏东西）并移动 → 卡片跟着转；两只手都捏住后拉开/合拢 → 缩放；五指张开保持半秒 → 自动旋转开关；握拳保持半秒 → 复位
+4. 再点「关闭手势」恢复鼠标/触屏
+
+## 测试
+
+- `tests/gesture.test.ts`：合成 21 点手型 → `classifyHandPose` 判定（张开/捏合/握拳/指向）；验证骨架连线数
+- `scripts/gesture-e2e.mjs`（`node scripts/gesture-e2e.mjs`）：Playwright 假摄像头（`--use-fake-device-for-media-stream`）直接驱动 `HandController`，验证 bundle/wasm/模型能加载、`detectForVideo` 循环回调状态（假视频里没有手 → hands=0）、`stop()` 释放
+- 没有真手验证：真实手势判定精度/手感需要在有摄像头的设备上实测
+
+## 已知限制与下一步
+
+- 依赖光照与手部完整可见；遮挡、快速移动会丢帧；捏合阈值受手型大小影响（已用手掌尺度归一化，仍建议按场景微调）
+- 双手缩放对两只手的追踪稳定性要求较高，必要时加 EMA 平滑（`smoothed = smoothed*0.7 + new*0.3`）
+- VR 头显里**没有**摄像头给网页用（透视摄像头不给 WebXR 网页），所以头显内应走 **WebXR hand tracking**（`requestSession(..., { optionalFeatures: ['hand-tracking'] })` + `frame.getJointPose`）替代 MediaPipe；两者可以共用同一套动作回调（`onMove/onZoom/onToggleAuto/onReset`）
+- 可扩展手势（后续）：胜利 ✌ → 导出 PNG；拇指+小指张开 → 切换 SHARP/浏览器引擎；"捏住并向外甩" → 导出/分享（PinchDrop 式"捏起-展开"）
+- 模型/资源约 22MB，首次点按钮时加载（之后浏览器缓存 + 页面内复用 landmarker）；资源缺失时按钮会给出明确提示
