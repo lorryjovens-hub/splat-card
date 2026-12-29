@@ -20,7 +20,7 @@ console.log('backends:', { sharp: up1, community: up2 });
 const PORT = 4309;
 const server = await createServer({ root: process.cwd(), server: { port: PORT, strictPort: true, host: '127.0.0.1' }, logLevel: 'silent' });
 await server.listen();
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const problems = [];
 let failed = false;
 const TINY_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==', 'base64');
@@ -38,6 +38,11 @@ try {
   await page.goto(`http://127.0.0.1:${PORT}/?fallback=1&still=1&quality=fast#/create`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (document.getElementById('stat-count')?.textContent || '0') !== '0' && document.getElementById('overlay').hidden, null, { timeout: 90000 });
   console.log('1 create ready:', await page.textContent('#stat-count'));
+  // 本地生成配乐 + 频谱
+  await page.click('#btn-music');
+  await page.waitForTimeout(600);
+  console.log('1b music:', await page.evaluate(() => ({ btn: document.getElementById('btn-music').textContent, status: document.getElementById('music-status').textContent })));
+  await page.click('#btn-music');
 
   // AI 生图 → 3D
   await page.fill('#ai-prompt', '暮色山谷，萤火，电影感');

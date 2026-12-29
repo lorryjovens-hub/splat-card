@@ -40,6 +40,7 @@ export class AmbientLayer {
   private pitchS = 0;
   private yawT = 0;
   private pitchT = 0;
+  private energy = 0;
   private sprites = new Map<number, HTMLCanvasElement>();
   private w = 0;
   private h = 0;
@@ -52,10 +53,11 @@ export class AmbientLayer {
     return this.mode;
   }
 
-  /** 外部（渲染器）传入当前取景角度（弧度） */
-  setView(yaw: number, pitch: number): void {
+  /** 外部（渲染器 + 音乐）传入当前取景角度（弧度）与音乐能量 0..1 */
+  setView(yaw: number, pitch: number, energy = 0): void {
     this.yawT = yaw;
     this.pitchT = pitch;
+    this.energy = Math.max(0, Math.min(1, energy));
   }
 
   setMode(mode: AmbientMode): void {
@@ -164,6 +166,7 @@ export class AmbientLayer {
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'lighter';
     const mode = this.mode;
+    const boost = 1 + this.energy * 0.9;
     for (const p of this.parts) {
       let size = p.size;
       let alpha = 0.6;
@@ -177,8 +180,8 @@ export class AmbientLayer {
           const sy = Math.cos(now * 0.00028 * p.speed + p.phase * 1.7);
           p.x += (sx * 16 + p.vx * 0.3) * dt;
           p.y += (sy * 10 + p.vy * 0.3) * dt;
-          size = 10 + p.size * 3;
-          alpha = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(now * 0.0022 * p.speed + p.phase * 2));
+          size = (10 + p.size * 3) * (1 + this.energy * 0.45);
+          alpha = Math.min(1, (0.25 + 0.75 * (0.5 + 0.5 * Math.sin(now * 0.0022 * p.speed + p.phase * 2))) * (0.8 + this.energy * 0.5));
           const sp = this.sprite(255, 228, 130);
           ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.9));
           ctx.drawImage(sp, px - size / 2, py - size / 2, size, size);
@@ -196,7 +199,7 @@ export class AmbientLayer {
         }
         case 'snow': {
           p.x += (Math.sin(now * 0.0011 + p.phase) * 22 + p.vx * 0.6) * dt;
-          p.y += (22 + p.speed * 24) * dt;
+          p.y += (22 + p.speed * 24) * boost * dt;
           if (p.y > h + 10) {
             p.y = -10;
             p.x = Math.random() * w;
@@ -210,7 +213,7 @@ export class AmbientLayer {
         }
         case 'petal': {
           p.x += (Math.sin(now * 0.0009 * p.speed + p.phase) * 26 + p.vx * 0.5) * dt;
-          p.y += (18 + p.speed * 16) * dt;
+          p.y += (18 + p.speed * 16) * boost * dt;
           p.rot += p.vr * dt;
           if (p.y > h + 14) {
             p.y = -14;
@@ -231,7 +234,7 @@ export class AmbientLayer {
         case 'star': {
           p.x += Math.sin(now * 0.0003 + p.phase) * 2 * dt;
           size = 2 + p.size * 0.7;
-          alpha = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(now * 0.0018 * p.speed + p.phase * 3));
+          alpha = Math.min(1, (0.2 + 0.8 * (0.5 + 0.5 * Math.sin(now * 0.0018 * p.speed + p.phase * 3))) * (0.85 + this.energy * 0.4));
           const sp = this.sprite(p.tone > 0.7 ? 255 : 220, p.tone > 0.7 ? 236 : 230, 255);
           ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
           ctx.drawImage(sp, px - size / 2, py - size / 2, size, size);

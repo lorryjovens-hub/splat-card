@@ -19,6 +19,14 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## v3：Mineraido 风格视觉 + 本地生成式配乐 + 环形频谱
+
+- **界面重做**：借鉴 [Mineradio](https://github.com/XxHuberrr/Mineradio-paused)（GPL-3.0，只学设计不抄代码）——极光渐变背景、玻璃拟态侧栏/面板/胶囊、统一 `--fc-accent` 强调色与 `cubic-bezier(.16,1,.3,1)` 动效、底部浮动工具坞、Inter/Noto Sans SC/JetBrains Mono 字体层级
+- **AI 配乐（本地生成）**：`src/music.ts` 用 WebAudio 实时合成氛围音乐（静谧/梦境/史诗/雨夜，按提示词确定性种子、无限循环、无需密钥/音频文件）；舞台左下角「配乐 HUD」可播放/暂停、切风格、调音量
+- **环形频谱视觉**：`src/visualizer.ts` 48 根对数分箱频谱柱绕卡片一周（40Hz–12kHz 风格、低音脉冲、平滑），叠加在 3D 之上、HUD 之下；萤火/雪花/樱瓣随音乐能量增强
+- **社区配乐**：发布作品时带上配乐风格（`meta.music`），作品卡片显示 ♫，重播时按同一风格重新生成
+- 详细分析见 [`docs/MINERADIO_ANALYSIS.md`](docs/MINERADIO_ANALYSIS.md)
+
 ## v2：AI 生图 · 世界模型 · 社区 · 多页面
 
 - **AI 作画 → 3D**：创作页「AI 作画 → 3D」输入提示词即可生成图片并直接变成 3D 卡片；默认 Pollinations 免费免密钥，也可在「设置」里配 OpenAI 兼容接口（endpoint / model / key，仅存本机）
@@ -181,12 +189,15 @@ src/pinchtake.ts      PinchDrop 玩法：捏起颜色粒子 / 生成成功聚合
 src/ambient.ts        氛围粒子层（萤火/尘埃/雪花/樱瓣/星屑）
 src/snowglobe.ts      记忆雪景球（玻璃球 + 雪花物理 + 摇一摇）
 src/badges.ts         记忆徽章本地收藏册（localStorage）
+src/music.ts          本地生成式配乐（WebAudio 合成 + AnalyserNode）
+src/visualizer.ts     环形频谱视觉（48 根对数分箱）
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
 docs/GESTURE.md       隔空手势集成说明（PinchDrop 灵感 / MediaPipe / 手势映射）
 docs/PLAYS.md         6 个新玩法说明（点云捏取 / 一图三时 / 活卡片 / 雪景球 / 徽章 / AR）
 docs/V2.md            v2 说明（AI 生图、世界模型调研与接法、社区、多页架构）
+docs/MINERADIO_ANALYSIS.md  Mineradio UI/动效/粒子分析与借鉴方式
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
 scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public/models/mediapipe
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）

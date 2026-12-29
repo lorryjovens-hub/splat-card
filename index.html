@@ -46,6 +46,7 @@
           <div class="stage" id="stage">
             <canvas id="canvas"></canvas>
             <canvas class="stage-layer" id="ambient-canvas" aria-hidden="true"></canvas>
+            <canvas class="stage-layer" id="viz-canvas" aria-hidden="true"></canvas>
             <canvas class="stage-layer" id="globe-canvas" aria-hidden="true"></canvas>
             <div class="vignette"></div>
             <div class="chip chip-title"><span class="dot"></span><span id="card-title">SplatCard</span></div>
@@ -53,6 +54,17 @@
             <div class="stage-meta">
               <div class="stat-line"><b id="stat-count">0</b> 个高斯 · <span id="stat-res">—</span></div>
               <div class="hint">拖动旋转 · 滚轮/双指缩放 · 双击复位</div>
+            </div>
+            <div class="music-hud" id="music-hud">
+              <button id="btn-music" class="btn primary music-play" type="button" title="本地 AI 配乐（WebAudio 实时合成，无需密钥）">▶ 配乐</button>
+              <div class="seg seg-mini" id="seg-music" role="group" aria-label="配乐风格">
+                <button data-m="calm" class="on">静谧</button>
+                <button data-m="dream">梦境</button>
+                <button data-m="epic">史诗</button>
+                <button data-m="rain">雨夜</button>
+              </div>
+              <input id="music-vol" class="music-vol" type="range" min="0" max="100" value="70" aria-label="配乐音量" />
+              <span class="music-status" id="music-status">本地生成配乐</span>
             </div>
             <div class="gesture-panel" id="gesture-panel" hidden>
               <canvas id="gesture-canvas" width="320" height="240"></canvas>

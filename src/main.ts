@@ -23,6 +23,8 @@ import {
 import { AmbientLayer, AMBIENT_LABELS, type AmbientMode } from './ambient';
 import { SnowGlobe } from './snowglobe';
 import { loadBadges, saveBadge, deleteBadge, type Badge } from './badges';
+import { MusicEngine, MUSIC_LABELS, MUSIC_STYLES, type MusicStyle } from './music';
+import { SpectrumRing } from './visualizer';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -57,6 +59,9 @@ const globe = new SnowGlobe($<HTMLCanvasElement>('globe-canvas'));
 const ambientCanvas = $<HTMLCanvasElement>('ambient-canvas');
 const globeCanvas = $<HTMLCanvasElement>('globe-canvas');
 const TIME_ORDER: TimeOfDay[] = ['dawn', 'noon', 'night'];
+const music = new MusicEngine();
+let musicStyle: MusicStyle = 'calm';
+let musicPlaying = false;
 
 const params = new URLSearchParams(window.location.search);
 let viewer!: SplatViewer;
@@ -1116,7 +1121,15 @@ function renderCommunityFeed(): void {
       del.addEventListener('click', () => void removePost(post));
       actions.append(del);
     }
-    body.append(title, by, actions);
+    const mm = post.meta?.music as { style?: string } | undefined;
+    if (mm?.style && (MUSIC_STYLES as string[]).includes(mm.style)) {
+      const mt = document.createElement('div');
+      mt.className = 'comm-card-by';
+      mt.textContent = `♫ 配乐 · ${MUSIC_LABELS[mm.style as MusicStyle]}`;
+      body.append(title, by, mt, actions);
+    } else {
+      body.append(title, by, actions);
+    }
     card.append(img, body);
     feed.appendChild(card);
   }
@@ -1197,7 +1210,7 @@ async function publishToCommunity(): Promise<void> {
       prompt: lastPrompt,
       image: images.image,
       thumb: images.thumb,
-      meta: { engine, count: current.count, timeOfDay, ambient: ambientMode, depthScale, quality: qualityKey },
+      meta: { engine, count: current.count, timeOfDay, ambient: ambientMode, depthScale, quality: qualityKey, music: { style: musicStyle } },
     });
     $<HTMLInputElement>('comm-title').value = '';
     $<HTMLTextAreaElement>('comm-desc').value = '';
@@ -1332,9 +1345,51 @@ async function replayPost(post: CommunityPost): Promise<void> {
     if (am && AMBIENT_LABELS[am]) setAmbient(am);
     lastPrompt = post.prompt || '';
     await processBlob(blob, `${post.title}.jpg`);
+    const mm = m.music as { style?: string } | undefined;
+    if (mm?.style && (MUSIC_STYLES as string[]).includes(mm.style)) {
+      void startMusicPreset(mm.style as MusicStyle, post.title);
+    }
   } catch (err) {
     showNotice(`重播失败：${(err as Error).message}`);
   }
+}
+
+// ---------- 本地生成配乐 + 环形频谱 ----------
+function syncMusicUI(): void {
+  const b = document.getElementById('btn-music') as HTMLButtonElement | null;
+  if (b) b.textContent = musicPlaying ? '❚❚ 配乐' : '▶ 配乐';
+  const seg = document.getElementById('seg-music');
+  if (seg) seg.querySelectorAll<HTMLButtonElement>('button').forEach((x) => x.classList.toggle('on', x.dataset.m === musicStyle));
+  const st = document.getElementById('music-status');
+  if (st) st.textContent = musicPlaying ? `本地生成配乐 · ${MUSIC_LABELS[musicStyle]}` : `本地生成配乐 · ${MUSIC_LABELS[musicStyle]}`;
+}
+
+async function toggleMusic(): Promise<void> {
+  if (music.isPlaying) {
+    music.stop();
+    musicPlaying = false;
+    syncMusicUI();
+    return;
+  }
+  try {
+    await music.start(musicStyle, `${lastName}${lastPrompt ? '|' + lastPrompt : ''}`);
+    musicPlaying = true;
+  } catch (err) {
+    musicPlaying = false;
+    showNotice(`配乐不可用：${(err as Error).message}`);
+  }
+  syncMusicUI();
+}
+
+async function startMusicPreset(style: MusicStyle, seed?: string): Promise<void> {
+  musicStyle = style;
+  try {
+    await music.start(style, seed ?? `${lastName}${lastPrompt ? '|' + lastPrompt : ''}`);
+    musicPlaying = true;
+  } catch {
+    musicPlaying = false;
+  }
+  syncMusicUI();
 }
 
 async function boot(): Promise<void> {
@@ -1416,7 +1471,7 @@ async function boot(): Promise<void> {
   updateBadgeUI();
   const syncAmbientView = (): void => {
     const a = viewer.getViewAngles();
-    ambient.setView(a.yaw, a.pitch);
+    ambient.setView(a.yaw, a.pitch, music.level());
     requestAnimationFrame(syncAmbientView);
   };
   requestAnimationFrame(syncAmbientView);
@@ -1480,6 +1535,23 @@ async function boot(): Promise<void> {
   });
   $('btn-ai-gen').addEventListener('click', () => void aiGenerate());
   syncSettingsUI();
+  $('btn-music').addEventListener('click', () => void toggleMusic());
+  $('seg-music').addEventListener('click', (e) => {
+    const m = (e.target as HTMLElement).closest('button')?.dataset.m as MusicStyle | undefined;
+    if (!m || !MUSIC_STYLES.includes(m)) return;
+    musicStyle = m;
+    if (music.isPlaying) {
+      void startMusicPreset(m);
+    } else {
+      syncMusicUI();
+    }
+  });
+  $('music-vol').addEventListener('input', (e) => {
+    music.setVolume(Number((e.target as HTMLInputElement).value) / 100);
+  });
+  const viz = new SpectrumRing($<HTMLCanvasElement>('viz-canvas'), () => music.freqData(), () => music.isPlaying);
+  viz.start();
+  syncMusicUI();
   window.addEventListener('hashchange', router);
   router();
 
