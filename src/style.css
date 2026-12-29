@@ -873,3 +873,74 @@ input[type='range'] {
   .gesture-status { font-size: 10px; }
   .gesture-hint { display: none; }
 }
+
+
+/* ---------- PinchDrop 玩法：照片 → 捏起颜色 → 展开 3D ---------- */
+.pinch-photo {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(120% 90% at 50% 40%, #12141d, #05060a 75%);
+  opacity: 1;
+  transition: opacity 0.65s ease, filter 0.65s ease;
+}
+.pinch-photo[hidden] { display: none; }
+.pinch-photo.collecting { opacity: 0; filter: blur(2px) brightness(1.25); transition: opacity 0.75s ease, filter 0.75s ease; }
+.pinch-photo img {
+  max-width: 90%;
+  max-height: 84%;
+  border-radius: 16px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+  transition: transform 0.7s ease;
+}
+.pinch-photo.collecting img { transform: scale(0.92); }
+.pinch-photo-tip {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: #e7e3ff;
+  background: rgba(12, 14, 20, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 8px 16px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  white-space: nowrap;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.pinch-skip { position: absolute; top: 14px; right: 14px; font-size: 12px; padding: 6px 12px; }
+.pinch-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pinch-replay {
+  margin-top: 6px;
+  width: 100%;
+  text-align: center;
+  font: inherit;
+  font-size: 11px;
+  color: #d9ceff;
+  background: rgba(185, 165, 255, 0.12);
+  border: 1px solid rgba(185, 165, 255, 0.3);
+  border-radius: 8px;
+  padding: 5px 6px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pinch-replay:hover { background: rgba(185, 165, 255, 0.2); }

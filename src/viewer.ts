@@ -171,6 +171,8 @@ export class SplatViewer {
   private xrRefSpace: XRReferenceSpace | null = null;
   private xrLayer: XRWebGLLayer | null = null;
   private xrChangeCb: ((active: boolean) => void) | null = null;
+  private unfoldStart = -1;
+  private unfoldDur = 900;
 
   constructor(private canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
@@ -527,6 +529,13 @@ export class SplatViewer {
     this.dirty = true;
   }
 
+  /** PinchDrop 式"展开"动画：从远处拉近到正常距离 */
+  playUnfold(dur = 900): void {
+    this.unfoldStart = performance.now();
+    this.unfoldDur = Math.max(100, dur);
+    this.dirty = true;
+  }
+
   /** 外部驱动（隔空手势）：factor > 1 拉近（相机距离变小） */
   zoomBy(factor: number): void {
     if (!(factor > 0)) return;
@@ -548,7 +557,7 @@ export class SplatViewer {
     }
     if (this.xrSession) return;
     if (!this.gaussians || !this.gaussians.count) return;
-    if (!this.autoRotate && !this.dirty) return;
+    if (!this.autoRotate && !this.dirty && this.unfoldStart < 0) return;
     this.renderNow(now / 1000);
   };
 
@@ -558,10 +567,17 @@ export class SplatViewer {
     const pitch = clamp(this.pitch + (this.autoRotate ? 0.05 * Math.sin(t * 0.37 + 1) : 0), -1.45, 1.45);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const [tx, ty, tz] = this.target;
+    let distEff = this.dist;
+    if (this.unfoldStart >= 0) {
+      const p = clamp((performance.now() - this.unfoldStart) / this.unfoldDur, 0, 1);
+      const ease = 1 - Math.pow(1 - p, 3);
+      distEff = this.dist * (1 + 1.8 * (1 - ease));
+      if (p >= 1) this.unfoldStart = -1;
+    }
     const eye: [number, number, number] = [
-      tx - Math.sin(yaw) * cp * this.dist,
-      ty + sp * this.dist,
-      tz - Math.cos(yaw) * cp * this.dist,
+      tx - Math.sin(yaw) * cp * distEff,
+      ty + sp * distEff,
+      tz - Math.cos(yaw) * cp * distEff,
     ];
     const f = normalize3([tx - eye[0], ty - eye[1], tz - eye[2]]);
     const xc = normalize3(cross3([0, 1, 0], f));

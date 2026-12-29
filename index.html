@@ -40,8 +40,15 @@
             <div class="gesture-panel" id="gesture-panel" hidden>
               <canvas id="gesture-canvas" width="320" height="240"></canvas>
               <div class="gesture-status" id="gesture-status">正在启动摄像头…</div>
-              <div class="gesture-hint">捏合拖动 · 双手开合缩放 · 张开 0.6s 切换自动旋转 · 握拳 0.6s 重置</div>
+              <div class="gesture-hint">捏照片抓颜色 → 张手展开 3D；之后：捏合拖动、双手缩放、张开切自动旋转、握拳复位</div>
+              <button class="pinch-replay" id="btn-replay-pinch" type="button">重播：照片 → 3D</button>
             </div>
+            <div class="pinch-photo" id="pinch-photo" hidden>
+              <img id="pinch-photo-img" alt="当前照片" />
+              <div class="pinch-photo-tip" id="pinch-photo-tip">捏一下照片，把颜色捏起来</div>
+              <button class="btn pinch-skip" id="pinch-skip" type="button">跳过 · 直接看 3D</button>
+            </div>
+            <canvas class="pinch-fx" id="pinch-fx" aria-hidden="true"></canvas>
             <video id="gesture-video" class="gesture-video" playsinline muted></video>
             <div class="overlay" id="overlay" hidden>
               <div class="spinner"></div>

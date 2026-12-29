@@ -11,6 +11,7 @@ import {
 import { detectSharp, runSharp } from './sharp';
 import { identityBase, laapLogin, laapLogout, restoreSession, type LaapSession } from './laap-auth';
 import { HandController } from './gesture';
+import { createPinchFx, stageRectOf } from './pinchtake';
 import { SplatViewer } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -40,6 +41,7 @@ const overlayBar = $('overlay-bar');
 const overlayFill = $('overlay-fill');
 const noticeEl = $('notice');
 const fileInput = $<HTMLInputElement>('file-input');
+const pinchFx = createPinchFx($<HTMLCanvasElement>('pinch-fx'));
 
 const params = new URLSearchParams(window.location.search);
 let viewer!: SplatViewer;
@@ -60,6 +62,12 @@ let token = 0;
 let rebuildTimer = 0;
 let laapSession: LaapSession | null = null;
 let handController: HandController | null = null;
+
+// PinchDrop 玩法状态：scene（正常 3D）/ photo（照片）/ collecting（捏起粒子）/ collected（颜色已捏起，等张开手掌）
+type PinchStage = 'scene' | 'photo' | 'collecting' | 'collected';
+let pinchStage: PinchStage = 'scene';
+let photoUrl: string | null = null;
+let pendingReveal = false;
 
 function fmtCount(n: number): string {
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -155,6 +163,10 @@ async function processBlob(file: Blob, name: string): Promise<void> {
   lastName = name.replace(/\.[^.]+$/, '') || 'splatcard';
   setTitle(lastName);
   showNotice(null);
+  if (photoUrl) {
+    URL.revokeObjectURL(photoUrl);
+    photoUrl = null;
+  }
 
   try {
     showOverlay('读取图片…');
@@ -216,6 +228,7 @@ async function processBlob(file: Blob, name: string): Promise<void> {
     viewer.setGaussians(g);
     updateInfo(g.count, W, H, engineLabel, performance.now() - t0);
     hideOverlay();
+    onImageReady();
   } catch (err) {
     if (my !== token) return;
     hideOverlay();
@@ -472,6 +485,79 @@ async function setupVR(): Promise<void> {
   });
 }
 
+// ---------- PinchDrop 玩法：照片 → 捏起颜色 → 张手展开 3D ----------
+function photoObjectUrl(): string {
+  if (!lastFile) return '';
+  if (!photoUrl) photoUrl = URL.createObjectURL(lastFile);
+  return photoUrl;
+}
+
+function setPhotoTip(text: string): void {
+  $('pinch-photo-tip').textContent = text;
+}
+
+function enterPhotoState(): void {
+  if (!lastFile) return;
+  pinchStage = 'photo';
+  pendingReveal = false;
+  const el = $('pinch-photo');
+  const img = $<HTMLImageElement>('pinch-photo-img');
+  img.src = photoObjectUrl();
+  el.hidden = false;
+  el.classList.remove('collecting');
+  setPhotoTip('捏一下照片，把颜色捏起来');
+  canvas.style.transition = 'none';
+  canvas.style.opacity = '0';
+}
+
+function revealScene(instant = false): void {
+  pinchStage = 'scene';
+  pendingReveal = false;
+  pinchFx.clear();
+  const el = $('pinch-photo');
+  el.hidden = true;
+  el.classList.remove('collecting');
+  if (instant) {
+    canvas.style.transition = 'none';
+    canvas.style.opacity = '1';
+  } else {
+    canvas.style.transition = 'opacity .55s ease';
+    canvas.style.opacity = '1';
+    viewer.playUnfold(900);
+  }
+}
+
+function startCollect(nx: number, ny: number): void {
+  if (pinchStage !== 'photo') return;
+  pinchStage = 'collecting';
+  const stageEl = $('stage');
+  const sr = stageEl.getBoundingClientRect();
+  const origin = { x: nx * sr.width, y: ny * sr.height };
+  const img = $<HTMLImageElement>('pinch-photo-img');
+  const el = $('pinch-photo');
+  el.classList.add('collecting');
+  setPhotoTip('正在捏起颜色…');
+  const rect = stageRectOf(img, stageEl);
+  void pinchFx.play({ stage: stageEl, img, rect, origin }).then(() => {
+    if (pinchStage !== 'collecting') return;
+    pinchStage = 'collected';
+    el.hidden = true;
+    setPhotoTip('颜色已捏起 · 张开手掌展开 3D 场景');
+    if (pendingReveal) revealScene();
+  });
+}
+
+function onImageReady(): void {
+  if (handController?.active) {
+    enterPhotoState();
+  } else {
+    pinchStage = 'scene';
+    $('pinch-photo').hidden = true;
+    canvas.style.transition = 'none';
+    canvas.style.opacity = '1';
+  }
+}
+
 // ---------- 隔空手势（MediaPipe Hand Landmarker） ----------
 async function toggleGesture(): Promise<void> {
   const btn = $<HTMLButtonElement>('btn-gesture');
@@ -482,6 +568,7 @@ async function toggleGesture(): Promise<void> {
     btn.classList.remove('on');
     btn.textContent = '隔空手势';
     panel.hidden = true;
+    if (pinchStage !== 'scene') revealScene(true);
     return;
   }
   panel.hidden = false;
@@ -493,23 +580,47 @@ async function toggleGesture(): Promise<void> {
         video: $<HTMLVideoElement>('gesture-video'),
         canvas: $<HTMLCanvasElement>('gesture-canvas'),
         events: {
-          onMove: (dx, dy) => viewer.orbitBy(dx * 320, dy * 320),
-          onZoom: (factor) => viewer.zoomBy(factor),
-          onToggleAuto: () => setAuto(!autoOn),
-          onReset: () => viewer.resetView(),
+          onPinchStart: (x, y) => {
+            if (pinchStage === 'photo') startCollect(x, y);
+          },
+          onMove: (dx, dy) => {
+            if (pinchStage === 'scene') viewer.orbitBy(dx * 320, dy * 320);
+          },
+          onZoom: (factor) => {
+            if (pinchStage === 'scene') viewer.zoomBy(factor);
+          },
+          onToggleAuto: () => {
+            if (pinchStage === 'scene') {
+              setAuto(!autoOn);
+            } else if (pinchStage === 'collected') {
+              revealScene();
+            } else if (pinchStage === 'collecting') {
+              pendingReveal = true;
+            }
+          },
+          onReset: () => {
+            if (pinchStage === 'scene') viewer.resetView();
+          },
           onStatus: ({ hands, gesture, fps }) => {
-            status.textContent = gesture.startsWith('手势模型加载失败')
-              ? gesture
-              : gesture.startsWith('正在加载')
-                ? gesture
-                : hands > 0
-                  ? `${gesture} · ${fps.toFixed(0)}fps`
-                  : '举起手试试';
+            let text: string;
+            if (gesture.startsWith('手势模型加载失败') || gesture.startsWith('正在加载')) {
+              text = gesture;
+            } else if (pinchStage === 'photo') {
+              text = hands > 0 ? '把手放到照片前 · 捏合抓取颜色' : '举起手，捏住照片';
+            } else if (pinchStage === 'collecting') {
+              text = '正在捏起颜色…';
+            } else if (pinchStage === 'collected') {
+              text = '颜色已捏起 · 张开手掌展开 3D';
+            } else {
+              text = hands > 0 ? `${gesture} · ${fps.toFixed(0)}fps` : '举起手试试';
+            }
+            status.textContent = text;
             if (gesture.startsWith('手势模型加载失败')) {
               showNotice(`隔空手势不可用：${gesture.replace('手势模型加载失败：', '')}`);
               btn.classList.remove('on');
               btn.textContent = '隔空手势';
               panel.hidden = true;
+              if (pinchStage !== 'scene') revealScene(true);
             }
           },
         },
@@ -518,7 +629,8 @@ async function toggleGesture(): Promise<void> {
     await handController.start();
     btn.classList.add('on');
     btn.textContent = '关闭手势';
-    status.textContent = '举起手试试';
+    if (current) enterPhotoState();
+    status.textContent = '举起手，捏住照片';
   } catch (err) {
     panel.hidden = true;
     btn.classList.remove('on');
@@ -562,6 +674,8 @@ async function boot(): Promise<void> {
   $('depth-val').textContent = depthScale.toFixed(2);
   void setupVR();
   $('btn-gesture').addEventListener('click', () => void toggleGesture());
+  $('pinch-skip').addEventListener('click', () => revealScene(false));
+  $('btn-replay-pinch').addEventListener('click', () => enterPhotoState());
 
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;

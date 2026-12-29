@@ -63,6 +63,10 @@ export const HAND_CONNECTIONS: Array<[number, number]> = [
 ];
 
 export interface GestureEvents {
+  /** 捏合开始（x/y 为捏合点，归一化屏幕坐标并已镜像） */
+  onPinchStart?: (x: number, y: number) => void;
+  /** 捏合结束 */
+  onPinchEnd?: () => void;
   /** 单手捏合移动：归一化屏幕位移（已做自拍镜像），向右/向下为正 */
   onMove?: (dx: number, dy: number) => void;
   /** 双手捏合开合：factor > 1 表示两手分开（拉近放大） */
@@ -247,9 +251,11 @@ export class HandController {
           tr.pinching = true;
           tr.lastX = mx;
           tr.lastY = my;
+          events.onPinchStart?.(mx, my);
         }
         pinches.push({ key, x: mx, y: my });
       } else {
+        if (tr.pinching) events.onPinchEnd?.();
         tr.pinching = false;
       }
       // 保持类手势（张开/握拳）
@@ -276,6 +282,7 @@ export class HandController {
     // 清理消失的手
     for (const [key, tr] of this.tracks) {
       if (!seen.has(key)) {
+        if (tr.pinching) events.onPinchEnd?.();
         tr.pinching = false;
         this.tracks.delete(key);
       }

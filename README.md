@@ -21,7 +21,7 @@
 
 ## 隔空手势（MediaPipe Hand Landmarker）
 
-点底部 **「隔空手势」** 开启摄像头（HTTPS 或 localhost 才行，只在本机处理、关闭即释放）：
+点底部 **「隔空手势」** 开启摄像头（HTTPS 或 localhost 才行，只在本机处理、关闭即释放）。进入后先走 **PinchDrop 式玩法**：照片在眼前 → **捏一下**把照片的颜色捏起来（粒子飞向指尖）→ **张开手掌**，3D 场景从远处展开；之后的手势：
 
 | 手势 | 动作 |
 | --- | --- |
@@ -32,7 +32,7 @@
 
 - 模型：Google **MediaPipe Hand Landmarker**（`@mediapipe/tasks-vision` 1.5.0 运行时 + float16 模型，21 关键点/手，最多 2 手），资源本地托管在 `public/models/mediapipe/`，CPU 委托实时推理
 - 代码：`src/gesture.ts`（纯函数 `classifyHandPose` + `HandController`：摄像头 → `detectForVideo` → 状态机 → `viewer.orbitBy / zoomBy / resetView`）；预览面板画镜像视频 + 骨架 + 当前手势/帧率
-- 灵感来自开源项目 [xibihe/PinchDrop](https://github.com/xibihe/PinchDrop)（Vision Pro 上「捏起颜色、张手展开高斯场景」）；我们把它做成了纯网页版，无需预烘焙模型
+- 灵感来自开源项目 [xibihe/PinchDrop](https://github.com/xibihe/PinchDrop)（Vision Pro 上「捏起颜色、张手展开高斯场景」）；我们把它做成了纯网页版，无需预烘焙模型：照片浮层「跳过 · 直接看 3D」/ 手势面板「重播：照片 → 3D」可跳过或重来
 - 完整说明、阈值、隐私、测试与 VR 内 WebXR hand-tracking 的演进方向见 [`docs/GESTURE.md`](docs/GESTURE.md)
 
 ## 在 VR 头显里看（WebXR）
@@ -154,6 +154,7 @@ src/export.ts         PLY / SPLAT 编码与下载
 src/sharp.ts          SHARP 后端探测与调用
 src/laap-auth.ts      LAAP 统一身份客户端（laap.cn /api/v1/auth）
 src/gesture.ts        隔空手势：MediaPipe Hand Landmarker + 手势分类/状态机
+src/pinchtake.ts      PinchDrop 玩法：捏起颜色的粒子特效
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
@@ -163,6 +164,7 @@ scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
 scripts/ui-e2e.mjs    UI 端到端：mock LAAP 登录，IWER 模拟 Quest 进入/退出 VR
 scripts/gesture-e2e.mjs 假摄像头手势烟测（MediaPipe 加载 + 检测循环）
+scripts/pinchtake-e2e.mjs 照片浮层 → 跳过 → 展开 3D 的 UI 烟测
 tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
 tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
 tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）
