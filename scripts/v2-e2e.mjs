@@ -40,9 +40,11 @@ try {
   console.log('1 create ready:', await page.textContent('#stat-count'));
   // 本地生成配乐 + 频谱
   await page.click('#btn-music');
-  await page.waitForTimeout(600);
-  console.log('1b music:', await page.evaluate(() => ({ btn: document.getElementById('btn-music').textContent, status: document.getElementById('music-status').textContent })));
+  await page.waitForTimeout(700);
+  console.log('1b music:', await page.evaluate(() => ({ btn: document.getElementById('btn-music').textContent, status: document.getElementById('music-status').textContent, playing: document.body.classList.contains('playing'), lyrics: document.querySelectorAll('#lyric-lines .lyric-line').length, track: document.getElementById('lyric-track').textContent })));
   await page.click('#btn-music');
+  await page.waitForTimeout(300);
+  console.log('1c stopped playing:', await page.evaluate(() => document.body.classList.contains('playing')));
 
   // AI 生图 → 3D
   await page.fill('#ai-prompt', '暮色山谷，萤火，电影感');
@@ -79,6 +81,14 @@ try {
   await page.locator('.comm-card-actions button', { hasText: '重播 3D' }).first().click();
   await page.waitForFunction(() => location.hash === '#/create' && document.querySelector('[data-view="create"]')?.hidden === false && document.getElementById('overlay').hidden, null, { timeout: 30000 });
   console.log('8 replay -> create:', await page.textContent('#card-title'), await page.textContent('#stat-count'));
+  // 带配乐的作品重播会进入播放态（歌词舞台），先退出再导航
+  await page.waitForTimeout(700);
+  const replayPlaying = await page.evaluate(() => document.body.classList.contains('playing'));
+  console.log('8b replay playing:', replayPlaying);
+  if (replayPlaying) {
+    await page.evaluate(() => document.getElementById('btn-music').click());
+    await page.waitForTimeout(400);
+  }
 
   // 设置 / 我的
   await page.click('.side-nav a[data-nav="settings"]');
@@ -88,6 +98,16 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-view="me"]')?.hidden === false);
   console.log('10 me:', (await page.textContent('#me-account-body')).trim().slice(0, 60), '| badges:', await page.textContent('#me-badges-count'));
   await page.screenshot({ path: 'screenshots/v2-me.png' });
+
+  // 3D 歌单架
+  await page.click('.side-nav a[data-nav="shelf"]');
+  await page.waitForFunction(() => document.querySelector('[data-view="shelf"]')?.hidden === false && document.querySelectorAll('.shelf-item').length >= 4, null, { timeout: 15000 });
+  console.log('12 shelf:', await page.evaluate(() => ({ items: document.querySelectorAll('.shelf-item').length, title: document.getElementById('shelf-title').textContent })));
+  await page.click('#btn-shelf-play');
+  await page.waitForFunction(() => document.body.classList.contains('playing') && document.querySelector('[data-view="create"]')?.hidden === false, null, { timeout: 15000 });
+  console.log('13 shelf play -> lyric stage:', await page.evaluate(() => ({ playing: document.body.classList.contains('playing'), lines: document.querySelectorAll('#lyric-lines .lyric-line').length })));
+  await page.evaluate(() => document.getElementById('btn-music').click());
+  await page.waitForTimeout(300);
 
   // 手机底栏
   await page.setViewportSize({ width: 390, height: 844 });

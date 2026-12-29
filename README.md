@@ -19,6 +19,13 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## v4：歌词舞台（播放态全屏沉浸）+ 3D 歌单架
+
+- **歌词舞台**：点「▶ 配乐」或从歌单架播放后进入**播放态**——隐藏侧栏/顶栏/面板/工具栏，舞台全屏；左侧竖排歌词（本地 AI 歌词生成器 `src/lyrics.ts`，按风格 + 标题/提示词确定性生成 8 行，跟随配乐节拍逐行切换、当前行放大发光、逐字点亮、相邻行模糊），左上显示曲名/风格，下方保留配乐 HUD 可暂停退出
+- **3D 歌单架**：新导航「歌单」（#/shelf）——环形 3D 封面卡片架（`src/shelf.ts`）：拖动 / 滚轮旋转、点侧边选中、点中心播放（或双击/按钮）；歌单 = 4 种配乐风格 + 本机徽章 + 社区最热作品；播放会载入该作品图片并进入歌词舞台
+- 重播带配乐 `meta.music` 的社区作品也会自动进入播放态
+- 详见 [`docs/MINERADIO_ANALYSIS.md`](docs/MINERADIO_ANALYSIS.md)
+
 ## v3：Mineraido 风格视觉 + 本地生成式配乐 + 环形频谱
 
 - **界面重做**：借鉴 [Mineradio](https://github.com/XxHuberrr/Mineradio-paused)（GPL-3.0，只学设计不抄代码）——极光渐变背景、玻璃拟态侧栏/面板/胶囊、统一 `--fc-accent` 强调色与 `cubic-bezier(.16,1,.3,1)` 动效、底部浮动工具坞、Inter/Noto Sans SC/JetBrains Mono 字体层级
@@ -191,6 +198,8 @@ src/snowglobe.ts      记忆雪景球（玻璃球 + 雪花物理 + 摇一摇）
 src/badges.ts         记忆徽章本地收藏册（localStorage）
 src/music.ts          本地生成式配乐（WebAudio 合成 + AnalyserNode）
 src/visualizer.ts     环形频谱视觉（48 根对数分箱）
+src/lyrics.ts         本地 AI 歌词生成（按风格/标题确定性 8 行 + 时间轴）
+src/shelf.ts          3D 歌单架（环形封面、拖拽旋转、点中心播放）
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研

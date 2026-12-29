@@ -1214,3 +1214,86 @@ body::before {
   .music-hud { bottom: auto; top: 52px; left: 10px; right: 10px; max-width: none; }
 }
 @media (max-width: 560px) { .music-vol { width: 54px; } .music-status { display: none; } }
+
+
+/* ============ v4：歌词舞台（播放态全屏沉浸）+ 3D 歌单架 ============ */
+.lyric-stage {
+  position: absolute; inset: 0; z-index: 6; pointer-events: none;
+  display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 104px;
+  opacity: 0; visibility: hidden;
+  transition: opacity .6s cubic-bezier(.16, 1, .3, 1), visibility 0s linear .6s;
+}
+body.playing .lyric-stage { opacity: 1; visibility: visible; transition-delay: 0s; }
+.lyric-shade {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(90deg, rgba(4, 5, 10, 0.88) 0%, rgba(4, 5, 10, 0.56) 34%, rgba(4, 5, 10, 0) 60%),
+    linear-gradient(0deg, rgba(4, 5, 10, 0.8), transparent 44%);
+}
+.lyric-top { position: absolute; top: 24px; left: 28px; display: flex; flex-direction: column; gap: 4px; }
+.lyric-track { font-size: 20px; font-weight: 600; letter-spacing: 0.04em; color: #fff; text-shadow: 0 2px 24px rgba(120, 120, 255, 0.6); }
+.lyric-meta { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(233, 231, 255, 0.55); font-family: 'JetBrains Mono', ui-monospace, monospace; }
+.lyric-lines { position: relative; max-width: min(92%, 640px); padding-left: 30px; display: flex; flex-direction: column; gap: 8px; }
+.lyric-line {
+  font-size: 15px; line-height: 1.35; color: rgba(233, 231, 255, 0.3); letter-spacing: 0.06em;
+  transition: opacity .5s ease, transform .5s cubic-bezier(.16, 1, .3, 1), filter .5s ease, font-size .5s ease;
+  transform-origin: left center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.lyric-line.near { color: rgba(233, 231, 255, 0.56); transform: translateX(8px) scale(.98); filter: blur(.3px); }
+.lyric-line.cur {
+  font-size: 29px; font-weight: 650; color: #fff; transform: translateX(14px); filter: none;
+  letter-spacing: 0.08em; text-shadow: 0 0 30px rgba(150, 130, 255, 0.55);
+  margin: 6px 0; white-space: normal;
+}
+.lyric-line.cur .ch { opacity: 0.3; transition: opacity .14s linear; }
+.lyric-line.cur .ch.on { opacity: 1; background: linear-gradient(90deg, #fff, #cfc4ff 55%, #9fe7de); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lyric-hint { position: absolute; left: 28px; bottom: 30px; font-size: 11px; color: rgba(233, 231, 255, 0.42); letter-spacing: 0.08em; }
+
+/* 播放态：全屏沉浸（借鉴 Mineradio 的播放态） */
+body.playing .sidebar, body.playing .topbar, body.playing .foot, body.playing .bottomnav { display: none !important; }
+body.playing #app { display: block; max-width: none; padding: 0; }
+body.playing .view-create { display: block; }
+body.playing .view-create .panel, body.playing .toolbar { display: none !important; }
+body.playing .stage { position: fixed; inset: 0; height: 100vh; width: 100vw; z-index: 20; border-radius: 0; border: none; }
+body.playing .music-hud { left: 50%; transform: translateX(-50%); bottom: 22px; top: auto; right: auto; }
+body.playing .stage-meta, body.playing .chip-title, body.playing .chip-live { opacity: 0; }
+@media (max-width: 900px) {
+  .lyric-stage { justify-content: center; padding-bottom: 110px; }
+  .lyric-line.cur { font-size: 22px; }
+  .lyric-lines { padding-left: 18px; max-width: 90%; }
+  .lyric-top { left: 16px; top: 14px; }
+  .lyric-hint { display: none; }
+}
+
+/* 3D 歌单架 */
+.view-shelf { padding-top: 6px; }
+.shelf-stage {
+  position: relative; height: min(64vh, 520px); perspective: 1200px; overflow: hidden;
+  border-radius: 26px; border: 1px solid rgba(255, 255, 255, 0.09);
+  background: radial-gradient(70% 80% at 50% 20%, rgba(124, 92, 255, 0.22), transparent 60%), #06070c;
+  box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  touch-action: none;
+}
+.shelf-stage::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 34%;
+  background: linear-gradient(0deg, rgba(5, 6, 10, 0.95), transparent); pointer-events: none;
+}
+.shelf-3d { position: absolute; inset: 0; transform-style: preserve-3d; }
+.shelf-item {
+  position: absolute; left: 50%; top: 46%; width: 176px; height: 240px; margin: -120px 0 0 -88px;
+  border-radius: 16px; overflow: hidden; background: #0c0e16; border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.9); user-select: none;
+  transition: box-shadow .3s ease, border-color .3s ease; cursor: pointer;
+}
+.shelf-item.on { border-color: rgba(155, 140, 255, 0.65); box-shadow: 0 30px 80px -24px rgba(139, 125, 255, 0.75), 0 0 0 1px rgba(155, 140, 255, 0.5); }
+.shelf-cover { width: 100%; height: 68%; position: relative; overflow: hidden; }
+.shelf-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shelf-item-title { padding: 8px 10px 0; font-size: 12.5px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-item-sub { padding: 2px 10px 0; font-size: 10px; color: rgba(233, 231, 255, 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-info { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 14px; text-align: center; }
+.shelf-title { font-size: 18px; font-weight: 650; letter-spacing: 0.03em; }
+.shelf-sub { font-size: 11.5px; color: rgba(233, 231, 255, 0.5); }
+@media (max-width: 900px) {
+  .shelf-item { width: 138px; height: 192px; margin: -96px 0 0 -69px; }
+  .shelf-stage { height: 46vh; }
+}

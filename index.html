@@ -20,6 +20,7 @@
         <nav class="side-nav" aria-label="主导航">
           <a href="#/create" data-nav="create" class="on"><span>✦</span> 创作</a>
           <a href="#/community" data-nav="community"><span>◉</span> 社区</a>
+          <a href="#/shelf" data-nav="shelf"><span>⌘</span> 歌单</a>
           <a href="#/me" data-nav="me"><span>◈</span> 我的</a>
           <a href="#/settings" data-nav="settings"><span>⚙</span> 设置</a>
         </nav>
@@ -54,6 +55,15 @@
             <div class="stage-meta">
               <div class="stat-line"><b id="stat-count">0</b> 个高斯 · <span id="stat-res">—</span></div>
               <div class="hint">拖动旋转 · 滚轮/双指缩放 · 双击复位</div>
+            </div>
+            <div class="lyric-stage" id="lyric-stage" aria-hidden="true">
+              <div class="lyric-shade"></div>
+              <div class="lyric-top">
+                <div class="lyric-track" id="lyric-track">—</div>
+                <div class="lyric-meta" id="lyric-meta">本地生成配乐</div>
+              </div>
+              <div class="lyric-lines" id="lyric-lines"></div>
+              <div class="lyric-hint">歌词舞台 · 点下方「❚❚ 配乐」退出播放态</div>
             </div>
             <div class="music-hud" id="music-hud">
               <button id="btn-music" class="btn primary music-play" type="button" title="本地 AI 配乐（WebAudio 实时合成，无需密钥）">▶ 配乐</button>
@@ -244,6 +254,24 @@
           </div>
         </section>
 
+        <section class="view view-shelf" data-view="shelf" hidden>
+          <div class="comm-head">
+            <h2>歌单架</h2>
+            <button id="btn-shelf-refresh" class="btn" type="button">刷新歌单</button>
+          </div>
+          <div class="shelf-stage" id="shelf-stage">
+            <div class="shelf-3d" id="shelf-3d"></div>
+          </div>
+          <div class="shelf-info">
+            <div class="shelf-title" id="shelf-title">—</div>
+            <div class="shelf-sub" id="shelf-sub">拖动旋转 · 点中心卡片播放 · 双击也可</div>
+            <div class="row-btns" style="justify-content:center;min-width:260px">
+              <button id="btn-shelf-play" class="btn primary" type="button">▶ 播放 &amp; 歌词舞台</button>
+              <button id="btn-shelf-open" class="btn" type="button">载入到创作页</button>
+            </div>
+          </div>
+        </section>
+
         <section class="view view-me" data-view="me" hidden>
           <div class="me-grid">
             <div class="card-box">
@@ -295,6 +323,7 @@
       <nav class="bottomnav" aria-label="底部导航">
         <a href="#/create" data-nav="create" class="on"><span>✦</span>创作</a>
         <a href="#/community" data-nav="community"><span>◉</span>社区</a>
+        <a href="#/shelf" data-nav="shelf"><span>⌘</span>歌单</a>
         <a href="#/me" data-nav="me"><span>◈</span>我的</a>
         <a href="#/settings" data-nav="settings"><span>⚙</span>设置</a>
       </nav>

@@ -25,6 +25,8 @@ import { SnowGlobe } from './snowglobe';
 import { loadBadges, saveBadge, deleteBadge, type Badge } from './badges';
 import { MusicEngine, MUSIC_LABELS, MUSIC_STYLES, type MusicStyle } from './music';
 import { SpectrumRing } from './visualizer';
+import { generateLyrics, lyricTotal, type LyricLine } from './lyrics';
+import { Shelf3D, type ShelfItem } from './shelf';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -931,7 +933,7 @@ async function toggleGesture(): Promise<void> {
 }
 
 // ---------- 多视图路由（#/create #/community #/me #/settings） ----------
-type ViewName = 'create' | 'community' | 'me' | 'settings';
+type ViewName = 'create' | 'community' | 'shelf' | 'me' | 'settings';
 
 function renderMe(): void {
   const body = document.getElementById('me-account-body');
@@ -975,13 +977,15 @@ function showView(v: ViewName): void {
   for (const a of document.querySelectorAll<HTMLElement>('[data-nav]')) a.classList.toggle('on', a.dataset.nav === v);
   if (v !== 'create') window.scrollTo({ top: 0 });
   if (v === 'community') void loadCommunity();
+  if (v === 'shelf') void renderShelf();
   if (v === 'me') renderMe();
   if (v === 'settings') syncSettingsUI();
 }
 
 function router(): void {
   const h = location.hash.replace(/^#\/?/, '');
-  const v: ViewName = h === 'community' ? 'community' : h === 'me' ? 'me' : h === 'settings' ? 'settings' : 'create';
+  const v: ViewName =
+    h === 'community' ? 'community' : h === 'shelf' ? 'shelf' : h === 'me' ? 'me' : h === 'settings' ? 'settings' : 'create';
   showView(v);
 }
 
@@ -1368,12 +1372,14 @@ async function toggleMusic(): Promise<void> {
   if (music.isPlaying) {
     music.stop();
     musicPlaying = false;
+    stopLyricStage();
     syncMusicUI();
     return;
   }
   try {
     await music.start(musicStyle, `${lastName}${lastPrompt ? '|' + lastPrompt : ''}`);
     musicPlaying = true;
+    startLyricStage();
   } catch (err) {
     musicPlaying = false;
     showNotice(`配乐不可用：${(err as Error).message}`);
@@ -1386,10 +1392,177 @@ async function startMusicPreset(style: MusicStyle, seed?: string): Promise<void>
   try {
     await music.start(style, seed ?? `${lastName}${lastPrompt ? '|' + lastPrompt : ''}`);
     musicPlaying = true;
+    startLyricStage();
   } catch {
     musicPlaying = false;
   }
   syncMusicUI();
+}
+
+// ---------- 歌词舞台（播放态全屏沉浸） ----------
+let lyricLines: LyricLine[] = [];
+let lyricDom: HTMLElement[][] = [];
+let lyricRaf = 0;
+let lyricT0 = 0;
+let lyricCur = -1;
+let lyricTotalDur = 0;
+
+function startLyricStage(): void {
+  const title = lastName || 'SplatCard';
+  lyricLines = generateLyrics(title, lastPrompt, musicStyle);
+  lyricTotalDur = lyricTotal(lyricLines) || 40;
+  const box = $('lyric-lines');
+  box.innerHTML = '';
+  lyricDom = [];
+  for (const ln of lyricLines) {
+    const d = document.createElement('div');
+    d.className = 'lyric-line';
+    const spans: HTMLElement[] = [];
+    for (const ch of Array.from(ln.text)) {
+      const sp = document.createElement('span');
+      sp.className = 'ch';
+      sp.textContent = ch;
+      d.appendChild(sp);
+      spans.push(sp);
+    }
+    box.appendChild(d);
+    lyricDom.push(spans);
+  }
+  $('lyric-track').textContent = title;
+  $('lyric-meta').textContent = `本地生成配乐 · ${MUSIC_LABELS[musicStyle]} · 歌词舞台`;
+  lyricCur = -1;
+  lyricT0 = performance.now();
+  document.body.classList.add('playing');
+  cancelAnimationFrame(lyricRaf);
+  const loop = (now: number): void => {
+    lyricRaf = requestAnimationFrame(loop);
+    const t = ((now - lyricT0) / 1000) % lyricTotalDur;
+    let idx = lyricLines.findIndex((l) => t >= l.start && t < l.end);
+    if (idx < 0) idx = 0;
+    const all = document.querySelectorAll<HTMLElement>('#lyric-lines .lyric-line');
+    if (idx !== lyricCur) {
+      lyricCur = idx;
+      all.forEach((line, i) => {
+        line.classList.toggle('cur', i === idx);
+        line.classList.toggle('near', Math.abs(i - idx) === 1);
+      });
+    }
+    const ln = lyricLines[idx];
+    if (!ln) return;
+    const p = Math.max(0, Math.min(1, (t - ln.start) / (ln.end - ln.start)));
+    const spans = lyricDom[idx] || [];
+    const n = spans.length || 1;
+    for (let i = 0; i < spans.length; i++) spans[i].classList.toggle('on', i / n < p);
+  };
+  lyricRaf = requestAnimationFrame(loop);
+}
+
+function stopLyricStage(): void {
+  cancelAnimationFrame(lyricRaf);
+  lyricRaf = 0;
+  document.body.classList.remove('playing');
+  const box = document.getElementById('lyric-lines');
+  if (box) box.innerHTML = '';
+  lyricLines = [];
+  lyricDom = [];
+  lyricCur = -1;
+}
+
+// ---------- 3D 歌单架 ----------
+const STYLE_HUES: Record<MusicStyle, number> = { calm: 250, dream: 320, epic: 20, rain: 205 };
+let shelf: Shelf3D | null = null;
+let shelfItems: ShelfItem[] = [];
+
+function defaultShelfItems(): ShelfItem[] {
+  return MUSIC_STYLES.map((st) => ({
+    id: 'style-' + st,
+    title: MUSIC_LABELS[st],
+    subtitle: '本地生成配乐 · 点中心播放',
+    hue: STYLE_HUES[st],
+    style: st,
+    kind: 'style' as const,
+  }));
+}
+
+async function renderShelf(): Promise<void> {
+  const items = defaultShelfItems();
+  badges = loadBadges();
+  for (const b of badges) {
+    items.push({
+      id: 'badge-' + b.id,
+      title: b.title,
+      subtitle: '本机徽章 · 点中心播放',
+      cover: b.thumb,
+      hue: 262,
+      style: 'calm',
+      kind: 'badge',
+      image: b.dataUrl,
+    });
+  }
+  try {
+    const posts = await listPosts(communityBase(), 'hot', commToken());
+    for (const p of posts.slice(0, 8)) {
+      const ms = (p.meta?.music as { style?: MusicStyle } | undefined)?.style;
+      items.push({
+        id: 'post-' + p.id,
+        title: p.title,
+        subtitle: `${p.author.name} · 社区作品`,
+        cover: assetUrl(p.thumb_url || p.image_url, communityBase()),
+        hue: 190,
+        style: ms && (MUSIC_STYLES as string[]).includes(ms) ? ms : 'dream',
+        kind: 'post',
+        image: assetUrl(p.image_url, communityBase()),
+        prompt: p.prompt,
+      });
+    }
+  } catch {
+    // 社区不可用：歌单架只有本地风格与徽章
+  }
+  shelfItems = items;
+  if (!shelf) {
+    shelf = new Shelf3D(
+      $('shelf-3d'),
+      (_i, item) => {
+        $('shelf-title').textContent = item.title;
+        $('shelf-sub').textContent = item.subtitle;
+      },
+      (item) => void playShelfItem(item),
+    );
+    $('shelf-3d').addEventListener('dblclick', () => {
+      const it = shelf?.current;
+      if (it) void playShelfItem(it);
+    });
+  }
+  shelf.setItems(items);
+}
+
+async function shelfLoadIntoCreate(item: ShelfItem): Promise<boolean> {
+  showView('create');
+  location.hash = '#/create';
+  if (item.kind === 'style') {
+    if (!lastFile) {
+      const blob = await makeDemoImage();
+      await processBlob(blob, `${MUSIC_LABELS[item.style]} · 示例`);
+    }
+    return true;
+  }
+  const src = item.image || item.cover;
+  if (!src) return false;
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`图片下载失败 HTTP ${res.status}`);
+  const blob = await res.blob();
+  lastPrompt = item.prompt || '';
+  await processBlob(blob, `${item.title}.jpg`);
+  return true;
+}
+
+async function playShelfItem(item: ShelfItem): Promise<void> {
+  try {
+    await shelfLoadIntoCreate(item);
+    await startMusicPreset(item.style, item.title);
+  } catch (err) {
+    showNotice(`播放失败：${(err as Error).message}`);
+  }
 }
 
 async function boot(): Promise<void> {
@@ -1551,6 +1724,16 @@ async function boot(): Promise<void> {
   });
   const viz = new SpectrumRing($<HTMLCanvasElement>('viz-canvas'), () => music.freqData(), () => music.isPlaying);
   viz.start();
+  $('btn-shelf-refresh').addEventListener('click', () => void renderShelf());
+  $('btn-shelf-play').addEventListener('click', () => {
+    const it = shelf?.current;
+    if (it) void playShelfItem(it);
+  });
+  $('btn-shelf-open').addEventListener('click', () => {
+    const it = shelf?.current;
+    if (!it) return;
+    void shelfLoadIntoCreate(it).catch((err) => showNotice(`载入失败：${(err as Error).message}`));
+  });
   syncMusicUI();
   window.addEventListener('hashchange', router);
   router();
