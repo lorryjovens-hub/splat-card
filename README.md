@@ -19,6 +19,17 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## 新玩法一览（全部已实现）
+
+- **真·点云捏取**：手势捏照片时，粒子从真实 3D 高斯点云采样（位置 + 颜色），不再只是照片上的 2D 颜色
+- **一图三时**：晨 / 午 / 夜三种光照（右侧「时间」或张开手掌左右快划切换）
+- **活卡片**：氛围粒子（萤火 / 尘埃 / 雪花 / 樱瓣 / 星屑，随视角视差飘动）+ **导出 4 秒循环短片 WebM**（工具栏「导出短片」）
+- **记忆雪景球**：卡片装进玻璃球、球里落雪；「摇一摇」或握拳会炸开再落下
+- **双手合拢成徽章 + 收藏册**：手势或按钮把当前照片收成一枚徽章，本地收藏册（最多 12 枚），点击可重播
+- **AR 放桌面**：支持 immersive-ar 的设备（如 Android Chrome + ARCore）工具栏出现「AR 放桌面」，手机绕桌看卡片
+
+详细操作、实现与限制见 [`docs/PLAYS.md`](docs/PLAYS.md)。
+
 ## 隔空手势（MediaPipe Hand Landmarker）
 
 点底部 **「隔空手势」** 开启摄像头（HTTPS 或 localhost 才行，只在本机处理、关闭即释放）。进入后先走 **PinchDrop 式玩法**：照片在眼前 → **捏一下**把照片的颜色捏起来（粒子飞向指尖）→ **张开手掌**，3D 场景从远处展开；之后的手势：
@@ -102,7 +113,7 @@ pnpm preview
 测试：
 
 ```bash
-pnpm test      # vitest：26 个用例（高斯/排序/PLY/SPLAT + LAAP 身份 + XR 相机 + 手势分类）
+pnpm test      # vitest：30 个用例（高斯/排序/PLY/SPLAT + LAAP 身份 + XR 相机 + 手势分类 + 徽章存储）
 pnpm e2e       # 无头 Chromium 端到端（需要先 pnpm exec playwright install chromium）
 node scripts/ui-e2e.mjs  # mock 的 LAAP 登录 + IWER 模拟 Quest 进入/退出 VR
 node scripts/gesture-e2e.mjs  # 假摄像头手势烟测（需先 pnpm build? 不需要，走 dev server）
@@ -156,10 +167,14 @@ src/sharp.ts          SHARP 后端探测与调用
 src/laap-auth.ts      LAAP 统一身份客户端（laap.cn /api/v1/auth）
 src/gesture.ts        隔空手势：MediaPipe Hand Landmarker + 手势分类/状态机
 src/pinchtake.ts      PinchDrop 玩法：捏起颜色粒子 / 生成成功聚合消散特效
+src/ambient.ts        氛围粒子层（萤火/尘埃/雪花/樱瓣/星屑）
+src/snowglobe.ts      记忆雪景球（玻璃球 + 雪花物理 + 摇一摇）
+src/badges.ts         记忆徽章本地收藏册（localStorage）
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
 docs/GESTURE.md       隔空手势集成说明（PinchDrop 灵感 / MediaPipe / 手势映射）
+docs/PLAYS.md         6 个新玩法说明（点云捏取 / 一图三时 / 活卡片 / 雪景球 / 徽章 / AR）
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
 scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public/models/mediapipe
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
@@ -167,10 +182,12 @@ scripts/ui-e2e.mjs    UI 端到端：mock LAAP 登录，IWER 模拟 Quest 进入
 scripts/gesture-e2e.mjs 假摄像头手势烟测（MediaPipe 加载 + 检测循环）
 scripts/pinchtake-e2e.mjs 照片浮层 → 跳过 → 展开 3D 的 UI 烟测
 scripts/bloom-e2e.mjs   生成成功粒子特效动画烟测
+scripts/features-e2e.mjs  新玩法 UI 烟测（时间/氛围/雪景球/徽章/短片/AR 按钮）
 tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
 tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
 tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）
 tests/gesture.test.ts 手势分类（张开/捏合/握拳/指向）
+tests/badges.test.ts  记忆徽章存储（收藏/上限/删除/损坏容错）
 ```
 
 ## 部署（GitHub Pages）

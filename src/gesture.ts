@@ -73,6 +73,10 @@ export interface GestureEvents {
   onZoom?: (factor: number) => void;
   /** 张开五指保持约 0.6 秒 */
   onToggleAuto?: () => void;
+  /** 张开手掌左右快划（切时间） */
+  onSwipe?: (dir: 'left' | 'right') => void;
+  /** 双手张开向中间合拢（收成徽章） */
+  onGather?: () => void;
   /** 握拳保持约 0.6 秒 */
   onReset?: () => void;
   onStatus?: (info: { hands: number; gesture: string; fps: number }) => void;
@@ -133,6 +137,10 @@ export class HandController {
   private fpsT = 0;
   private fps = 0;
   private _prevTwoDist = 0;
+  private swipeHist: Array<{ t: number; x: number }> = [];
+  private lastSwipeAt = 0;
+  private gatherSince: number | null = null;
+  private gatherFired = false;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private landmarker: any = null;
 
@@ -187,6 +195,9 @@ export class HandController {
     }
     this.opts.video.srcObject = null;
     this.tracks.clear();
+    this.swipeHist = [];
+    this.gatherSince = null;
+    this.gatherFired = false;
     const c = this.opts.canvas;
     const ctx = c.getContext('2d');
     ctx?.clearRect(0, 0, c.width, c.height);
@@ -230,11 +241,13 @@ export class HandController {
     const seen = new Set<string>();
     const pinches: Array<{ key: string; x: number; y: number }> = [];
     const poses: HandPose[] = [];
+    const openPalms: Array<{ x: number; y: number }> = [];
 
     hands.forEach((lm, i) => {
       if (!lm || lm.length < 21) return;
       const pose = classifyHandPose(lm);
       poses.push(pose);
+      if (pose.gesture === 'open') openPalms.push({ x: 1 - pose.palm.x, y: pose.palm.y });
       // 镜像 x，让屏幕方向与自拍预览一致
       const mx = 1 - pose.pinchPoint.x;
       const my = pose.pinchPoint.y;
@@ -305,6 +318,46 @@ export class HandController {
         tr.lastY = p.y;
         if (Math.abs(dx) + Math.abs(dy) > 1e-4) events.onMove?.(dx, dy);
       }
+    }
+
+    // 张开手掌左右快划 → 切时间
+    if (openPalms.length === 1) {
+      const palm = openPalms[0];
+      this.swipeHist.push({ t: now, x: palm.x });
+      while (this.swipeHist.length && now - this.swipeHist[0].t > 160) this.swipeHist.shift();
+      if (this.swipeHist.length >= 2 && now - this.lastSwipeAt > 900) {
+        const first = this.swipeHist[0];
+        const last = this.swipeHist[this.swipeHist.length - 1];
+        const dt = (last.t - first.t) / 1000;
+        if (dt > 0.03) {
+          const speed = (last.x - first.x) / dt;
+          if (Math.abs(speed) > 1.6) {
+            events.onSwipe?.(speed > 0 ? 'right' : 'left');
+            this.lastSwipeAt = now;
+            this.swipeHist = [];
+          }
+        }
+      }
+    } else {
+      this.swipeHist = [];
+    }
+
+    // 双手张开合拢 → 收成徽章
+    if (openPalms.length >= 2) {
+      const d = Math.hypot(openPalms[0].x - openPalms[1].x, openPalms[0].y - openPalms[1].y);
+      if (d < 0.22) {
+        if (this.gatherSince === null) this.gatherSince = now;
+        if (!this.gatherFired && now - this.gatherSince >= 260) {
+          this.gatherFired = true;
+          events.onGather?.();
+        }
+      } else if (d > 0.34) {
+        this.gatherSince = null;
+        this.gatherFired = false;
+      }
+    } else {
+      this.gatherSince = null;
+      if (openPalms.length < 1) this.gatherFired = false;
     }
 
     const summary =

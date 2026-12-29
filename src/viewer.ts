@@ -80,14 +80,27 @@ precision highp float;
 in vec2 vLocal;
 in vec3 vColor;
 in float vAlpha;
+uniform vec3 uTint;
+uniform float uSat;
 out vec4 outColor;
 void main() {
   float r2 = dot(vLocal, vLocal);
   if (r2 > 9.0) discard;
   float a = vAlpha * exp(-0.5 * r2);
   if (a < 0.003) discard;
-  outColor = vec4(vColor, a);
+  vec3 c = vColor * uTint;
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(vec3(l), c, uSat);
+  outColor = vec4(c, a);
 }`;
+
+export type TimeOfDay = 'dawn' | 'noon' | 'night';
+export const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = { dawn: '晨', noon: '午', night: '夜' };
+const GRADES: Record<TimeOfDay, { tint: [number, number, number]; sat: number }> = {
+  dawn: { tint: [1.1, 0.97, 0.88], sat: 1.08 },
+  noon: { tint: [1, 1, 1], sat: 1 },
+  night: { tint: [0.68, 0.78, 1.16], sat: 0.82 },
+};
 
 const FOV = (32 * Math.PI) / 180;
 const MAX_TEX_WIDTH = 4096;
@@ -171,8 +184,16 @@ export class SplatViewer {
   private xrRefSpace: XRReferenceSpace | null = null;
   private xrLayer: XRWebGLLayer | null = null;
   private xrChangeCb: ((active: boolean) => void) | null = null;
+  private arStatusCb: ((text: string) => void) | null = null;
+  private xrMode: 'vr' | 'ar' = 'vr';
+  private xrHitSource: XRHitTestSource | null = null;
+  private xrAnchor: [number, number, number] | null = null;
   private unfoldStart = -1;
   private unfoldDur = 900;
+  private timeOfDay: TimeOfDay = 'noon';
+  private lastCam: EyeCamera | null = null;
+  private lastYaw = 0;
+  private lastPitch = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
@@ -190,7 +211,7 @@ export class SplatViewer {
     const gl2 = gl;
     this.cornerAttr = gl2.getAttribLocation(this.program, 'aCorner');
     this.indexAttr = gl2.getAttribLocation(this.program, 'aIndex');
-    for (const name of ['uData', 'uTexW', 'uCamPos', 'uCamX', 'uCamY', 'uCamZ', 'uFocalX', 'uFocalY', 'uCenter', 'uViewport']) {
+    for (const name of ['uData', 'uTexW', 'uCamPos', 'uCamX', 'uCamY', 'uCamZ', 'uFocalX', 'uFocalY', 'uCenter', 'uViewport', 'uTint', 'uSat']) {
       this.loc[name] = gl2.getUniformLocation(this.program, name);
     }
 
@@ -251,6 +272,66 @@ export class SplatViewer {
     }
   }
 
+  static async isARSupported(): Promise<boolean> {
+    const xr = (navigator as unknown as { xr?: XRSystem }).xr;
+    if (!xr || typeof xr.isSessionSupported !== 'function') return false;
+    try {
+      return await xr.isSessionSupported('immersive-ar');
+    } catch {
+      return false;
+    }
+  }
+
+  onARStatus(cb: (text: string) => void): void {
+    this.arStatusCb = cb;
+  }
+
+  /** 把卡片放到真实平面上（Android Chrome ARCore / 支持的头显透视）。 */
+  async enterAR(): Promise<void> {
+    const xr = (navigator as unknown as { xr?: XRSystem }).xr;
+    if (!xr) throw new Error('当前浏览器不支持 WebXR AR（需要 Android Chrome + ARCore）');
+    if (this.xrSession) return;
+    const session = await xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['local-floor'],
+    });
+    try {
+      await this.gl.makeXRCompatible();
+      const layer = new XRWebGLLayer(session, this.gl, {
+        antialias: false,
+        alpha: true,
+        depth: false,
+        stencil: false,
+        ignoreDepthValues: true,
+      });
+      session.updateRenderState({ baseLayer: layer });
+      const refSpace = (await session.requestReferenceSpace('local')) as XRReferenceSpace;
+      const viewerSpace = await session.requestReferenceSpace('viewer');
+      const hit = session.requestHitTestSource
+        ? ((await session.requestHitTestSource({ space: viewerSpace })) ?? null)
+        : null;
+      this.xrMode = 'ar';
+      this.xrHitSource = hit;
+      this.xrAnchor = null;
+      this.xrSession = session;
+      this.xrLayer = layer;
+      this.xrRefSpace = refSpace;
+      session.addEventListener('end', this.onXRSessionEnd);
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.xrChangeCb?.(true);
+      this.arStatusCb?.('移动手机寻找平面…');
+      session.requestAnimationFrame(this.xrFrame);
+    } catch (err) {
+      try {
+        await session.end();
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
+
   async enterVR(): Promise<void> {
     const xr = (navigator as unknown as { xr?: XRSystem }).xr;
     if (!xr) throw new Error('当前浏览器不支持 WebXR，请用头显自带浏览器（PICO Browser / Meta Quest Browser）打开');
@@ -269,6 +350,9 @@ export class SplatViewer {
       });
       session.updateRenderState({ baseLayer: layer });
       const refSpace = (await session.requestReferenceSpace('local')) as XRReferenceSpace;
+      this.xrMode = 'vr';
+      this.xrHitSource = null;
+      this.xrAnchor = null;
       this.xrSession = session;
       this.xrLayer = layer;
       this.xrRefSpace = refSpace;
@@ -302,6 +386,9 @@ export class SplatViewer {
     this.xrSession = null;
     this.xrRefSpace = null;
     this.xrLayer = null;
+    this.xrMode = 'vr';
+    this.xrHitSource = null;
+    this.xrAnchor = null;
     this.xrChangeCb?.(false);
     this.lastTime = 0;
     if (!this.raf) this.raf = requestAnimationFrame(this.loop);
@@ -329,12 +416,26 @@ export class SplatViewer {
     if (!pose) return;
     const gl = this.gl;
     const g = this.gaussians;
+    const isAR = this.xrMode === 'ar';
+    // AR：找到平面后把场景锚定在命中点
+    if (isAR && !this.xrAnchor && this.xrHitSource) {
+      const hits = frame.getHitTestResults(this.xrHitSource);
+      if (hits.length) {
+        const hp = hits[0].getPose(refSpace);
+        if (hp) {
+          const pos = hp.transform.position;
+          this.xrAnchor = [pos.x, pos.y, pos.z];
+          this.arStatusCb?.('已放到平面 · 转动手机看它');
+        }
+      }
+    }
     if (!g || !g.count) return;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
     gl.disable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
-    gl.clearColor(0.039, 0.043, 0.055, 1);
+    if (isAR) gl.clearColor(0, 0, 0, 0);
+    else gl.clearColor(0.039, 0.043, 0.055, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
@@ -353,7 +454,9 @@ export class SplatViewer {
       // XR 视角用 view 变换矩阵 + 投影矩阵驱动，兼容非对称视锥
       const W = vp.width;
       const H = vp.height;
-      const cam = xrCameraFromView(view.transform.matrix, view.projectionMatrix, W, H);
+      const offset = isAR ? this.xrAnchor : XR_SCENE_OFFSET;
+      if (isAR && !offset) continue;
+      const cam = xrCameraFromView(view.transform.matrix, view.projectionMatrix, W, H, offset as [number, number, number]);
       gl.viewport(vp.x, vp.y, W, H);
       this.drawSplats(cam, W, H, t, true);
     }
@@ -584,7 +687,7 @@ export class SplatViewer {
     const yc = cross3(f, xc);
     const h = this.canvas.height;
     const focal = (0.5 * h) / Math.tan(FOV / 2);
-    return {
+    const cam: EyeCamera = {
       origin: eye,
       right: xc,
       up: yc,
@@ -594,6 +697,62 @@ export class SplatViewer {
       centerX: this.canvas.width * 0.5,
       centerY: h * 0.5,
     };
+    this.lastCam = cam;
+    this.lastYaw = yaw;
+    this.lastPitch = pitch;
+    return cam;
+  }
+
+  /** 供环境粒子做视差用的当前取景角度（弧度）。 */
+  getViewAngles(): { yaw: number; pitch: number } {
+    return { yaw: this.lastYaw, pitch: this.lastPitch };
+  }
+
+  /** 一图三时：晨 / 午 / 夜。 */
+  setTimeOfDay(mode: TimeOfDay): void {
+    this.timeOfDay = mode;
+    this.dirty = true;
+  }
+
+  getTimeOfDay(): TimeOfDay {
+    return this.timeOfDay;
+  }
+
+  /**
+   * 从真实的高斯点云里采样屏幕坐标 + 颜色（供"真·点云捏取"粒子用）。
+   * 返回舞台 CSS 像素坐标（0..clientWidth/Height）。
+   */
+  sampleGaussians(n: number): Array<{ x: number; y: number; r: number; g: number; b: number }> {
+    const g = this.gaussians;
+    if (!g || !g.count) return [];
+    const cam = this.lastCam ?? this.orbitCamera(performance.now() / 1000);
+    const cw = this.canvas.clientWidth || 1;
+    const ch = this.canvas.clientHeight || 1;
+    const sx = cw / Math.max(1, this.canvas.width);
+    const sy = ch / Math.max(1, this.canvas.height);
+    const out: Array<{ x: number; y: number; r: number; g: number; b: number }> = [];
+    const tries = n * 3;
+    for (let k = 0; k < tries && out.length < n; k++) {
+      const i = Math.floor(Math.random() * g.count);
+      const cx = g.centers[i * 3];
+      const cy = g.centers[i * 3 + 1];
+      const cz = g.centers[i * 3 + 2];
+      const px = cx - cam.origin[0];
+      const py = cy - cam.origin[1];
+      const pz = cz - cam.origin[2];
+      const xc = px * cam.right[0] + py * cam.right[1] + pz * cam.right[2];
+      const yc = px * cam.up[0] + py * cam.up[1] + pz * cam.up[2];
+      const zc = px * cam.forward[0] + py * cam.forward[1] + pz * cam.forward[2];
+      if (zc <= 0.05) continue;
+      const sxPx = cam.centerX + (cam.focalX * xc) / zc;
+      const syPx = cam.centerY - (cam.focalY * yc) / zc;
+      const x = sxPx * sx;
+      const y = syPx * sy;
+      if (x < 0 || y < 0 || x > cw || y > ch) continue;
+      const j = i * 3;
+      out.push({ x, y, r: g.colors[j] * 255, g: g.colors[j + 1] * 255, b: g.colors[j + 2] * 255 });
+    }
+    return out;
   }
 
   /** 用 EyeCamera 绘制所有高斯；W×H 是该视口的像素尺寸。 */
@@ -627,6 +786,9 @@ export class SplatViewer {
     gl.uniform1f(this.loc.uFocalY, cam.focalY);
     gl.uniform2f(this.loc.uCenter, cam.centerX, cam.centerY);
     gl.uniform2f(this.loc.uViewport, W, H);
+    const grade = GRADES[this.timeOfDay];
+    gl.uniform3f(this.loc.uTint, grade.tint[0], grade.tint[1], grade.tint[2]);
+    gl.uniform1f(this.loc.uSat, grade.sat);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, g.count);
     void t;
   }

@@ -18,9 +18,12 @@ export function stageRectOf(img: HTMLImageElement, stage: HTMLElement): Rect {
 
 export interface CollectOptions {
   stage: HTMLElement;
-  img: HTMLImageElement;
-  rect: Rect;
+  /** 照片取色模式：img + rect */
+  img?: HTMLImageElement;
+  rect?: Rect;
   origin: { x: number; y: number };
+  /** 真·点云捏取：直接用高斯点云的舞台坐标 + 颜色（CSS 像素） */
+  points?: Array<{ x: number; y: number; r: number; g: number; b: number }>;
   particles?: number;
   duration?: number;
 }
@@ -62,16 +65,23 @@ export function createPinchFx(canvas: HTMLCanvasElement): PinchFx {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sr.width, sr.height);
 
-    // 从照片采样颜色（小图足够）
-    const sw = 120;
-    const sh = 90;
-    const sc = document.createElement('canvas');
-    sc.width = sw;
-    sc.height = sh;
-    const sctx = sc.getContext('2d', { willReadFrequently: true });
-    if (!sctx) return Promise.resolve();
-    sctx.drawImage(opts.img, 0, 0, sw, sh);
-    const px = sctx.getImageData(0, 0, sw, sh).data;
+    // 取色来源：真·点云（points）优先，否则从照片采样
+    const pts = opts.points && opts.points.length ? opts.points : null;
+    let sw = 0;
+    let sh = 0;
+    let px: Uint8ClampedArray | null = null;
+    if (!pts && opts.img && opts.rect) {
+      sw = 120;
+      sh = 90;
+      const sc = document.createElement('canvas');
+      sc.width = sw;
+      sc.height = sh;
+      const sctx = sc.getContext('2d', { willReadFrequently: true });
+      if (!sctx) return Promise.resolve();
+      sctx.drawImage(opts.img, 0, 0, sw, sh);
+      px = sctx.getImageData(0, 0, sw, sh).data;
+    }
+    if (!pts && !px) return Promise.resolve();
 
     const N = opts.particles ?? 1500;
     const dur = opts.duration ?? 900;
@@ -81,18 +91,35 @@ export function createPinchFx(canvas: HTMLCanvasElement): PinchFx {
       delay: number; life: number; swirl: number; size: number;
     }> = [];
     for (let i = 0; i < N; i++) {
-      const u = Math.random();
-      const v = Math.random();
-      const si = (Math.min(sh - 1, Math.floor(v * sh)) * sw + Math.min(sw - 1, Math.floor(u * sw))) * 4;
-      const sx = opts.rect.x + u * opts.rect.w;
-      const sy = opts.rect.y + v * opts.rect.h;
+      let sx: number;
+      let sy: number;
+      let r: number;
+      let g: number;
+      let b: number;
+      if (pts) {
+        const q = pts[Math.floor(Math.random() * pts.length)];
+        sx = q.x;
+        sy = q.y;
+        r = q.r;
+        g = q.g;
+        b = q.b;
+      } else {
+        const u = Math.random();
+        const v = Math.random();
+        const si = (Math.min(sh - 1, Math.floor(v * sh)) * sw + Math.min(sw - 1, Math.floor(u * sw))) * 4;
+        sx = opts.rect!.x + u * opts.rect!.w;
+        sy = opts.rect!.y + v * opts.rect!.h;
+        r = px![si];
+        g = px![si + 1];
+        b = px![si + 2];
+      }
       const dx = opts.origin.x - sx;
       const dy = opts.origin.y - sy;
       const len = Math.hypot(dx, dy) || 1;
       parts.push({
         sx, sy, dx, dy,
         nx: -dy / len, ny: dx / len,
-        r: px[si], g: px[si + 1], b: px[si + 2],
+        r, g, b,
         delay: Math.random() * 260,
         life: 420 + Math.random() * 420,
         swirl: (0.12 + Math.random() * 0.45) * (Math.random() < 0.5 ? 1 : -1),

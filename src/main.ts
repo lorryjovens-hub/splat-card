@@ -12,7 +12,10 @@ import { detectSharp, runSharp } from './sharp';
 import { identityBase, laapLogin, laapLogout, restoreSession, type LaapSession } from './laap-auth';
 import { HandController } from './gesture';
 import { createPinchFx, stageRectOf } from './pinchtake';
-import { SplatViewer } from './viewer';
+import { SplatViewer, type TimeOfDay } from './viewer';
+import { AmbientLayer, AMBIENT_LABELS, type AmbientMode } from './ambient';
+import { SnowGlobe } from './snowglobe';
+import { loadBadges, saveBadge, deleteBadge, type Badge } from './badges';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -42,6 +45,11 @@ const overlayFill = $('overlay-fill');
 const noticeEl = $('notice');
 const fileInput = $<HTMLInputElement>('file-input');
 const pinchFx = createPinchFx($<HTMLCanvasElement>('pinch-fx'));
+const ambient = new AmbientLayer($<HTMLCanvasElement>('ambient-canvas'));
+const globe = new SnowGlobe($<HTMLCanvasElement>('globe-canvas'));
+const ambientCanvas = $<HTMLCanvasElement>('ambient-canvas');
+const globeCanvas = $<HTMLCanvasElement>('globe-canvas');
+const TIME_ORDER: TimeOfDay[] = ['dawn', 'noon', 'night'];
 
 const params = new URLSearchParams(window.location.search);
 let viewer!: SplatViewer;
@@ -469,6 +477,11 @@ async function setupVR(): Promise<void> {
   viewer.onXRChange((active) => {
     btn.classList.toggle('on', active);
     btn.textContent = active ? '退出 VR' : '进入 VR';
+    const ar = $<HTMLButtonElement>('btn-ar');
+    if (ar) {
+      ar.classList.toggle('on', active);
+      ar.textContent = active ? '退出 AR' : 'AR 放桌面';
+    }
   });
   btn.addEventListener('click', async () => {
     if (viewer.xrActive) {
@@ -486,6 +499,219 @@ async function setupVR(): Promise<void> {
       showNotice(`进入 VR 失败：${(err as Error).message}`);
     }
   });
+}
+
+async function setupAR(): Promise<void> {
+  const btn = $<HTMLButtonElement>('btn-ar');
+  if (!(await SplatViewer.isARSupported())) return;
+  btn.hidden = false;
+  viewer.onARStatus((text) => showNotice(text));
+  btn.addEventListener('click', async () => {
+    if (viewer.xrActive) {
+      await viewer.exitVR();
+      return;
+    }
+    try {
+      showNotice(null);
+      await viewer.enterAR();
+    } catch (err) {
+      showNotice(`进入 AR 失败：${(err as Error).message}`);
+    }
+  });
+}
+
+// ---------- 一图三时 / 氛围粒子 / 雪景球 / 徽章 / 短片导出 ----------
+let ambientMode: AmbientMode = 'off';
+let globeOn = false;
+let timeOfDay: TimeOfDay = 'noon';
+let badges: Badge[] = [];
+
+function setTimeOfDay(mode: TimeOfDay): void {
+  timeOfDay = mode;
+  viewer.setTimeOfDay(mode);
+  const seg = $('seg-time');
+  seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.t === mode));
+  $('time-val').textContent = { dawn: '晨', noon: '午', night: '夜' }[mode];
+  try { localStorage.setItem('splatcard.time', mode); } catch {}
+}
+
+function cycleTime(dir: 1 | -1): void {
+  const i = TIME_ORDER.indexOf(timeOfDay);
+  setTimeOfDay(TIME_ORDER[(i + dir + TIME_ORDER.length) % TIME_ORDER.length]);
+}
+
+function setAmbient(mode: AmbientMode): void {
+  ambientMode = mode;
+  ambient.setMode(mode);
+  const seg = $('seg-ambient');
+  seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.a === mode));
+  $('ambient-val').textContent = AMBIENT_LABELS[mode];
+  try { localStorage.setItem('splatcard.ambient', mode); } catch {}
+}
+
+function setGlobeOn(on: boolean): void {
+  globeOn = on;
+  globe.setEnabled(on);
+  const seg = $('seg-globe');
+  seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', (b.dataset.g === 'on') === on));
+  $('globe-val').textContent = on ? '开' : '关';
+  $('btn-shake').hidden = !on;
+  try { localStorage.setItem('splatcard.globe', on ? '1' : '0'); } catch {}
+}
+
+function updateBadgeUI(): void {
+  $('badge-count').textContent = `${badges.length} 枚`;
+  if (!$('badges-modal').hidden) renderBadges();
+}
+
+function renderBadges(): void {
+  const grid = $('badges-grid');
+  grid.innerHTML = '';
+  if (!badges.length) {
+    const d = document.createElement('div');
+    d.className = 'badge-empty';
+    d.textContent = '还没有徽章：生成一张卡片后点「收成徽章」，或用双手张开向中间合拢。';
+    grid.appendChild(d);
+    return;
+  }
+  for (const b of badges) {
+    const item = document.createElement('div');
+    item.className = 'badge-item';
+    const img = document.createElement('img');
+    img.src = b.thumb;
+    img.alt = b.title;
+    img.loading = 'lazy';
+    const title = document.createElement('div');
+    title.className = 'badge-title';
+    title.textContent = `${b.title} · ${new Date(b.createdAt).toLocaleDateString()}`;
+    const del = document.createElement('button');
+    del.className = 'badge-del';
+    del.type = 'button';
+    del.textContent = '×';
+    del.title = '删除';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteBadge(b.id);
+      badges = loadBadges();
+      updateBadgeUI();
+      renderBadges();
+    });
+    item.addEventListener('click', () => void loadBadge(b));
+    item.append(img, title, del);
+    grid.appendChild(item);
+  }
+}
+
+function openBadges(): void {
+  badges = loadBadges();
+  renderBadges();
+  $('badges-modal').hidden = false;
+}
+
+async function loadBadge(b: Badge): Promise<void> {
+  $('badges-modal').hidden = true;
+  try {
+    const res = await fetch(b.dataUrl);
+    const blob = await res.blob();
+    await processBlob(blob, `${b.title}.jpg`);
+  } catch (err) {
+    showNotice(`重播失败：${(err as Error).message}`);
+  }
+}
+
+async function makeBadge(): Promise<void> {
+  if (!lastFile) return;
+  try {
+    const bmp = await createImageBitmap(lastFile).catch(() => null);
+    if (!bmp) {
+      showNotice('收成徽章失败：图片无法读取');
+      return;
+    }
+    const sc = Math.min(1, 768 / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * sc));
+    const h = Math.max(1, Math.round(bmp.height * sc));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d')!.drawImage(bmp, 0, 0, w, h);
+    bmp.close?.();
+    const dataUrl = c.toDataURL('image/jpeg', 0.82);
+    const ts = Math.min(1, 220 / Math.max(w, h));
+    const tc = document.createElement('canvas');
+    tc.width = Math.max(1, Math.round(w * ts));
+    tc.height = Math.max(1, Math.round(h * ts));
+    tc.getContext('2d')!.drawImage(c, 0, 0, tc.width, tc.height);
+    const thumb = tc.toDataURL('image/jpeg', 0.7);
+    saveBadge({ title: lastName, thumb, dataUrl, depthScale, quality: qualityKey });
+    badges = loadBadges();
+    updateBadgeUI();
+    showNotice(`已收成徽章「${lastName}」· 收藏册 ${badges.length} 枚`);
+  } catch (err) {
+    showNotice(`收成徽章失败：${(err as Error).message}`);
+  }
+}
+
+async function exportClip(seconds = 4): Promise<void> {
+  if (typeof MediaRecorder === 'undefined' || !('captureStream' in HTMLCanvasElement.prototype)) {
+    showNotice('当前浏览器不支持短片导出（需要 MediaRecorder + canvas.captureStream）');
+    return;
+  }
+  if (viewer.xrActive) {
+    showNotice('请先退出 VR/AR 再导出短片');
+    return;
+  }
+  const stageEl = $('stage');
+  const sr = stageEl.getBoundingClientRect();
+  const scale = 720 / Math.max(canvas.width, canvas.height);
+  const W = Math.max(2, Math.round(canvas.width * scale));
+  const H = Math.max(2, Math.round(canvas.height * scale));
+  const comp = document.createElement('canvas');
+  comp.width = W;
+  comp.height = H;
+  const ctx = comp.getContext('2d')!;
+  const stream = comp.captureStream(30);
+  const types = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
+  const chunks: Blob[] = [];
+  rec.ondataavailable = (e) => {
+    if (e.data.size) chunks.push(e.data);
+  };
+  const done = new Promise<Blob>((resolve) => {
+    rec.onstop = () => resolve(new Blob(chunks, { type: mime || 'video/webm' }));
+  });
+  const wasAuto = autoOn;
+  if (!wasAuto) setAuto(true);
+  showNotice(`录制 ${seconds} 秒循环短片…（保持页面在前台）`);
+  rec.start(200);
+  const glRect = canvas.getBoundingClientRect();
+  const t0 = performance.now();
+  await new Promise<void>((resolve) => {
+    const draw = () => {
+      ctx.fillStyle = '#05060a';
+      ctx.fillRect(0, 0, W, H);
+      // GL 画布（按它在舞台里的位置缩放）
+      const gx = ((glRect.left - sr.left) / Math.max(1, sr.width)) * W;
+      const gy = ((glRect.top - sr.top) / Math.max(1, sr.height)) * H;
+      const gw = (glRect.width / Math.max(1, sr.width)) * W;
+      const gh = (glRect.height / Math.max(1, sr.height)) * H;
+      ctx.drawImage(canvas, gx, gy, gw, gh);
+      ctx.drawImage(ambientCanvas, 0, 0, W, H);
+      ctx.drawImage(globeCanvas, 0, 0, W, H);
+      if (performance.now() - t0 < seconds * 1000) requestAnimationFrame(draw);
+      else resolve();
+    };
+    requestAnimationFrame(draw);
+  });
+  rec.stop();
+  const blob = await done;
+  if (!wasAuto) setAuto(false);
+  if (blob.size < 1000) {
+    showNotice('短片导出失败：录制结果为空');
+    return;
+  }
+  downloadBlob(blob, `${lastName}-splatcard.webm`);
+  showNotice(`已导出短片（${(blob.size / 1024 / 1024).toFixed(1)} MB · ${seconds}s WebM）`);
 }
 
 // ---------- 生成成功的粒子聚合/消散特效 ----------
@@ -568,7 +794,9 @@ function startCollect(nx: number, ny: number): void {
   el.classList.add('collecting');
   setPhotoTip('正在捏起颜色…');
   const rect = stageRectOf(img, stageEl);
-  void pinchFx.play({ stage: stageEl, img, rect, origin }).then(() => {
+  // 真·点云捏取：如果高斯已生成，粒子从真实高斯点云的屏幕位置/颜色出发
+  const pts = viewer.sampleGaussians(1500);
+  void pinchFx.play({ stage: stageEl, img, rect, origin, points: pts.length ? pts : undefined }).then(() => {
     if (pinchStage !== 'collecting') return;
     pinchStage = 'collected';
     el.hidden = true;
@@ -629,8 +857,17 @@ async function toggleGesture(): Promise<void> {
               pendingReveal = true;
             }
           },
+          onSwipe: (dir) => {
+            if (pinchStage === 'scene') cycleTime(dir === 'left' ? 1 : -1);
+          },
+          onGather: () => {
+            if (pinchStage === 'scene') void makeBadge();
+          },
           onReset: () => {
-            if (pinchStage === 'scene') viewer.resetView();
+            if (pinchStage === 'scene') {
+              viewer.resetView();
+              if (globeOn) globe.shake(1);
+            }
           },
           onStatus: ({ hands, gesture, fps }) => {
             let text: string;
@@ -714,6 +951,46 @@ async function boot(): Promise<void> {
     updateFxUI();
     if (!fxOn) pinchFx.clear();
   });
+
+  // ---------- 新玩法控件 ----------
+  $('seg-time').addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest('button')?.dataset.t as TimeOfDay | undefined;
+    if (t) setTimeOfDay(t);
+  });
+  $('seg-ambient').addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest('button')?.dataset.a as AmbientMode | undefined;
+    if (a) setAmbient(a);
+  });
+  $('seg-globe').addEventListener('click', (e) => {
+    const g = (e.target as HTMLElement).closest('button')?.dataset.g;
+    if (g) setGlobeOn(g === 'on');
+  });
+  $('btn-shake').addEventListener('click', () => {
+    globe.shake(1);
+    showNotice('摇一摇 · 雪花星尘炸开了');
+  });
+  $('btn-badge').addEventListener('click', () => void makeBadge());
+  $('btn-badges').addEventListener('click', () => openBadges());
+  $('badges-close').addEventListener('click', () => { $('badges-modal').hidden = true; });
+  $('badges-backdrop').addEventListener('click', () => { $('badges-modal').hidden = true; });
+  $('btn-clip').addEventListener('click', () => void exportClip(4));
+  void setupAR();
+
+  try {
+    const m = localStorage.getItem('splatcard.ambient') as AmbientMode | null;
+    if (m && AMBIENT_LABELS[m]) setAmbient(m);
+    if (localStorage.getItem('splatcard.globe') === '1') setGlobeOn(true);
+    const td = localStorage.getItem('splatcard.time') as TimeOfDay | null;
+    if (td === 'dawn' || td === 'noon' || td === 'night') setTimeOfDay(td);
+  } catch {}
+  badges = loadBadges();
+  updateBadgeUI();
+  const syncAmbientView = (): void => {
+    const a = viewer.getViewAngles();
+    ambient.setView(a.yaw, a.pitch);
+    requestAnimationFrame(syncAmbientView);
+  };
+  requestAnimationFrame(syncAmbientView);
 
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;

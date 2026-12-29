@@ -30,6 +30,8 @@
         <section class="stage-col">
           <div class="stage" id="stage">
             <canvas id="canvas"></canvas>
+            <canvas class="stage-layer" id="ambient-canvas" aria-hidden="true"></canvas>
+            <canvas class="stage-layer" id="globe-canvas" aria-hidden="true"></canvas>
             <div class="vignette"></div>
             <div class="chip chip-title"><span class="dot"></span><span id="card-title">SplatCard</span></div>
             <div class="chip chip-live"><span class="pulse"></span>3DGS</div>
@@ -40,7 +42,7 @@
             <div class="gesture-panel" id="gesture-panel" hidden>
               <canvas id="gesture-canvas" width="320" height="240"></canvas>
               <div class="gesture-status" id="gesture-status">正在启动摄像头…</div>
-              <div class="gesture-hint">捏照片抓颜色 → 张手展开 3D；之后：捏合拖动、双手缩放、张开切自动旋转、握拳复位</div>
+              <div class="gesture-hint">捏照片抓颜色 → 张手展开；之后：捏合拖动、双手缩放、张开切自动旋转、张开左右划切时间、握拳复位、双手合拢成徽章</div>
               <button class="pinch-replay" id="btn-replay-pinch" type="button">重播：照片 → 3D</button>
             </div>
             <div class="pinch-photo" id="pinch-photo" hidden>
@@ -66,7 +68,9 @@
             <button id="btn-ply" class="btn">导出 .PLY</button>
             <button id="btn-splat" class="btn">导出 .SPLAT</button>
             <button id="btn-png" class="btn">保存 PNG</button>
+            <button id="btn-clip" class="btn" title="录制 4 秒循环短片（WebM，含环境粒子与雪景球）">导出短片</button>
             <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
+            <button id="btn-ar" class="btn vr" hidden title="把卡片放到真实桌面（WebXR AR）">AR 放桌面</button>
             <button id="btn-gesture" class="btn gesture" title="用摄像头隔空手势操作（MediaPipe 手部识别）">隔空手势</button>
           </div>
         </section>
@@ -116,6 +120,48 @@
           </div>
 
           <div class="control">
+            <div class="control-head"><span>时间</span><b id="time-val">午</b></div>
+            <div class="seg" id="seg-time">
+              <button data-t="dawn">晨</button>
+              <button data-t="noon" class="on">午</button>
+              <button data-t="night">夜</button>
+            </div>
+            <div class="control-note">一图三时：晨光 / 日光 / 夜色（张开手掌左右快划也能切换）</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>氛围粒子</span><b id="ambient-val">关</b></div>
+            <div class="seg" id="seg-ambient">
+              <button data-a="off" class="on">关</button>
+              <button data-a="firefly">萤火</button>
+              <button data-a="dust">尘埃</button>
+              <button data-a="snow">雪花</button>
+              <button data-a="petal">樱瓣</button>
+              <button data-a="star">星屑</button>
+            </div>
+            <div class="control-note">活卡片：微粒子随视角视差飘动；导出短片会一起录进去</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>记忆雪景球</span><b id="globe-val">关</b></div>
+            <div class="seg" id="seg-globe">
+              <button data-g="off" class="on">关</button>
+              <button data-g="on">开</button>
+            </div>
+            <button id="btn-shake" class="btn" type="button" hidden>摇一摇</button>
+            <div class="control-note">卡片装进玻璃球、球里落雪；摇一摇雪花与星尘炸开后落下</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>记忆徽章</span><b id="badge-count">0 枚</b></div>
+            <div class="row-btns">
+              <button id="btn-badge" class="btn" type="button">收成徽章</button>
+              <button id="btn-badges" class="btn" type="button">收藏册</button>
+            </div>
+            <div class="control-note">双手张开向中间合拢也能收成徽章；存在本机，点收藏册可重播</div>
+          </div>
+
+          <div class="control">
             <div class="control-head"><span>生成特效</span><b id="fx-val">开</b></div>
             <button id="btn-fx" class="btn toggle on" aria-pressed="true" type="button">粒子聚合消散 · 开</button>
             <div class="control-note">生成成功时洒一场粒子：从四周聚拢成画（取照片的颜色），停一瞬再化作星尘消散；关掉则直接显示卡片</div>
@@ -129,6 +175,16 @@
         <span>LAAP 生态项目 · <a href="https://laap.cn" target="_blank" rel="noreferrer">laap.cn</a> · 浏览器内完成 · 图片不上传</span>
         <span class="foot-right">Depth Anything V2 · WebGL2 3DGS · WebXR · 可选后端 apple/ml-sharp</span>
       </footer>
+    </div>
+
+    <div class="modal" id="badges-modal" hidden>
+      <div class="modal-backdrop" id="badges-backdrop"></div>
+      <div class="modal-card badges-card" role="dialog" aria-modal="true" aria-label="记忆徽章收藏册">
+        <button class="modal-close" id="badges-close" type="button" aria-label="关闭">×</button>
+        <div class="modal-title">记忆徽章</div>
+        <div class="modal-sub">每一枚都是一次"照片 → 3D 瞬间"。点击即可重播；存在这台设备上。</div>
+        <div class="badge-grid" id="badges-grid"></div>
+      </div>
     </div>
 
     <div class="modal" id="laap-modal" hidden>
