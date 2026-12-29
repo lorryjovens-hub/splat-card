@@ -76,6 +76,7 @@
 - 自写 WebGL2 3DGS 渲染器：EWA 协方差投影 `JΣJᵀ + 0.3I`、2×2 特征分解成各向异性 splat、每帧计数排序（远→近）、alpha 混合、超大 splat 钳制
 - 交互：拖动旋转、滚轮/双指缩放、双击复位、自动摇摆
 - **隔空手势**：摄像头 + Google MediaPipe Hand Landmarker（每手 21 点，最多 2 只手）—— 单手捏合拖动旋转、双手捏合开合缩放、张开五指保持 0.6s 切换自动旋转、握拳 0.6s 重置；视频只在本机，面板显示镜像预览 + 骨架
+- 生成成功特效：粒子从四周聚拢成「卡片」→ 停留一瞬 → 化作星尘向上飘散（取照片颜色 + 暖金/淡紫/玫瑰/月白星尘）；右侧「生成特效」开关可随时关闭（默认开，存 `localStorage` 的 `splatcard.fx`）
 - 导出：`.ply`（3DGS 标准格式，SuperSplat / gsplat 可读）、`.splat`（每点 32 字节）、PNG 截图
 - 立体感滑杆（实时重建）、画质三档、引擎切换（自动探测 SHARP 后端）
 - 深度模型加载失败时自动回退到「亮度 + 径向」轻量深度，页面仍可玩
@@ -154,7 +155,7 @@ src/export.ts         PLY / SPLAT 编码与下载
 src/sharp.ts          SHARP 后端探测与调用
 src/laap-auth.ts      LAAP 统一身份客户端（laap.cn /api/v1/auth）
 src/gesture.ts        隔空手势：MediaPipe Hand Landmarker + 手势分类/状态机
-src/pinchtake.ts      PinchDrop 玩法：捏起颜色的粒子特效
+src/pinchtake.ts      PinchDrop 玩法：捏起颜色粒子 / 生成成功聚合消散特效
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
@@ -165,6 +166,7 @@ scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
 scripts/ui-e2e.mjs    UI 端到端：mock LAAP 登录，IWER 模拟 Quest 进入/退出 VR
 scripts/gesture-e2e.mjs 假摄像头手势烟测（MediaPipe 加载 + 检测循环）
 scripts/pinchtake-e2e.mjs 照片浮层 → 跳过 → 展开 3D 的 UI 烟测
+scripts/bloom-e2e.mjs   生成成功粒子特效动画烟测
 tests/core.test.ts    核心单测（高斯/排序/PLY/SPLAT）
 tests/laap-auth.test.ts  LAAP 登录/续期/恢复/退出
 tests/xr.test.ts      WebXR 相机推导（非对称视锥、场景偏移）

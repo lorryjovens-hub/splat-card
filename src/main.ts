@@ -68,6 +68,9 @@ type PinchStage = 'scene' | 'photo' | 'collecting' | 'collected';
 let pinchStage: PinchStage = 'scene';
 let photoUrl: string | null = null;
 let pendingReveal = false;
+let fxOn = (() => {
+  try { return localStorage.getItem('splatcard.fx') !== '0'; } catch { return true; }
+})();
 
 function fmtCount(n: number): string {
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -485,6 +488,32 @@ async function setupVR(): Promise<void> {
   });
 }
 
+// ---------- 生成成功的粒子聚合/消散特效 ----------
+function updateFxUI(): void {
+  const b = $<HTMLButtonElement>('btn-fx');
+  if (!b) return;
+  b.classList.toggle('on', fxOn);
+  b.setAttribute('aria-pressed', String(fxOn));
+  b.textContent = fxOn ? '粒子聚合消散 · 开' : '粒子聚合消散 · 关';
+  $('fx-val').textContent = fxOn ? '开' : '关';
+}
+
+function playSuccessFx(): void {
+  if (!fxOn) return;
+  const stageEl = $('stage');
+  let source: HTMLCanvasElement | null = null;
+  let aspect = 4 / 3;
+  if (currentDepth) {
+    const { imageData } = currentDepth;
+    aspect = imageData.width / imageData.height;
+    source = document.createElement('canvas');
+    source.width = imageData.width;
+    source.height = imageData.height;
+    source.getContext('2d')?.putImageData(imageData, 0, 0);
+  }
+  void pinchFx.bloom({ stage: stageEl, source, aspect }).catch(() => {});
+}
+
 // ---------- PinchDrop 玩法：照片 → 捏起颜色 → 张手展开 3D ----------
 function photoObjectUrl(): string {
   if (!lastFile) return '';
@@ -524,6 +553,7 @@ function revealScene(instant = false): void {
     canvas.style.transition = 'opacity .55s ease';
     canvas.style.opacity = '1';
     viewer.playUnfold(900);
+    playSuccessFx();
   }
 }
 
@@ -555,6 +585,7 @@ function onImageReady(): void {
     $('pinch-photo').hidden = true;
     canvas.style.transition = 'none';
     canvas.style.opacity = '1';
+    playSuccessFx();
   }
 }
 
@@ -676,6 +707,13 @@ async function boot(): Promise<void> {
   $('btn-gesture').addEventListener('click', () => void toggleGesture());
   $('pinch-skip').addEventListener('click', () => revealScene(false));
   $('btn-replay-pinch').addEventListener('click', () => enterPhotoState());
+  updateFxUI();
+  $('btn-fx').addEventListener('click', () => {
+    fxOn = !fxOn;
+    try { localStorage.setItem('splatcard.fx', fxOn ? '1' : '0'); } catch {}
+    updateFxUI();
+    if (!fxOn) pinchFx.clear();
+  });
 
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;

@@ -25,6 +25,14 @@ try {
   console.log('after skip: photo hidden, canvas visible, stage=', await page.evaluate(() => document.getElementById('gesture-panel').hidden ? 'panel-hidden' : 'panel-visible'));
   await page.waitForTimeout(800);
   await page.screenshot({ path: 'screenshots/pinchtake-scene.png' });
+  // 生成特效开关
+  const fx1 = await page.evaluate(() => ({ text: document.getElementById('btn-fx').textContent, on: document.getElementById('btn-fx').classList.contains('on') }));
+  await page.click('#btn-fx');
+  const fx2 = await page.evaluate(() => ({ text: document.getElementById('btn-fx').textContent, on: document.getElementById('btn-fx').classList.contains('on'), ls: localStorage.getItem('splatcard.fx') }));
+  await page.click('#btn-fx');
+  const fx3 = await page.evaluate(() => ({ text: document.getElementById('btn-fx').textContent, on: document.getElementById('btn-fx').classList.contains('on') }));
+  console.log('fx toggle:', JSON.stringify({ fx1, fx2, fx3 }));
+  if (!(fx1.on === true && fx2.on === false && fx2.ls === '0' && fx3.on === true)) { failed = true; console.error('fx toggle state mismatch'); }
 } catch (err) {
   failed = true;
   console.error('PINCHTAKE E2E FAILED:', err);
