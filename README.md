@@ -124,7 +124,7 @@ gh api -X POST repos/<owner>/<repo>/pages --input - <<< '{"source":{"branch":"gh
 
 - 也可以改用 GitHub Actions 自动部署（需要带 `workflow` 权限的 token 或网页端操作）：新建 `.github/workflows/deploy.yml`，步骤为 `pnpm install → pnpm setup → pnpm test → pnpm build → actions/upload-pages-artifact@v3 (path: dist) → actions/deploy-pages@v4`
 - 换到别的主机：`pnpm setup && pnpm build` 后把 `dist/` 整个静态托管即可（所有路径相对）
-- 注意：构建产物里 transformers.js 的日志字符串带一个 32 位 gist hash，GitHub 推送保护会误报为 Mistral 密钥；`scripts/patch-build.mjs` 已在 `pnpm build` 尾部把它改掉最后一个字符（只影响一条日志文案）
+- 注意：构建产物里 transformers.js 的日志字符串带一个 32 位 gist hash，GitHub 推送保护会误报为 Mistral 密钥；`scripts/patch-build.mjs` 已在 `pnpm build` 尾部把它替换成普通文字（只影响一条日志文案）
 
 ## 许可与致谢
 
