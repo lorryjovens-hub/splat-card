@@ -33,3 +33,16 @@
   position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background-size: cover; background-position: center; opacity: .28; filter: blur(26px) saturate(1.2);
 }
+#splatbridge-panel.sb-embedded {
+  position: static; top: auto; left: auto; width: auto; margin: 10px 0;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1);
+  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+#splatbridge-panel .sb-head button { flex: 0 0 auto; min-width: 26px; width: 26px; height: 22px; padding: 0; font-size: 13px; }
+#splatbridge-panel.sb-min .sb-body { display: none; }
+#splatbridge-panel .sb-label { font-size: 10.5px; letter-spacing: .08em; color: rgba(233,231,255,.5); margin: 8px 0 4px; }
+#splatbridge-panel .sb-seg { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+#splatbridge-panel .sb-seg button { flex: 1 1 auto; min-width: 40px; padding: 5px 6px; }
+#splatbridge-panel .sb-seg button.on { background: linear-gradient(135deg,#8b7dff,#5fa8ff 55%,#4fd1c5); color: #070912; border-color: transparent; font-weight: 650; }
+#splatbridge-panel .sb-launcher { display: none; }
+#splatbridge-panel.sb-min .sb-launcher { display: block; width: 100%; }

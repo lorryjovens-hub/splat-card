@@ -19,6 +19,12 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## v6：深度融合——直接改在 Mineradio 上
+
+- **实时 3D 卡片进舞台**：进入「舞台」时，主应用的 WebGL 3D 高斯画布被**真正搬进 Mineradio 的 iframe 文档**（`adoptCanvasIntoStage`），实时渲染在它的粒子/歌词舞台之上（不是截图）；退出舞台时搬回原位
+- **功能注入它的面板**：SplatCard 面板注入 Mineradio 自己的**视觉控制台 `#fx-panel`**（`splatbridge.js`），新增：AI 作画并转 3D、上传图片、转成 3D 卡片、**晨/午/夜**、**氛围粒子**（关/萤火/尘埃/雪花/樱瓣/星屑）、**生成特效 开/关**、**3D 卡片 显示/隐藏**；控件直接驱动主应用（`splat-control` 消息）
+- 许可：延续 v5，全仓库 GPL-3.0（`LICENSE`），保留 `public/mineradio/LICENSE`、`NOTICE.md`
+
 ## v5：直接集成 Mineradio 原生舞台（iframe + 桥接）
 
 - **舞台（#/stage，侧栏/底栏「舞台」）**：整页嵌入 Mineradio 的真实前端（其 `public/` 原样放在 `public/mineradio/`，Three.js 粒子/歌词舞台/3D 歌单架/视觉预设全部保留），不再是我们自己仿的样式

@@ -981,6 +981,15 @@ function showView(v: ViewName): void {
     else sec.hidden = keepCreate ? k !== 'create' : k !== v;
   }
   for (const a of document.querySelectorAll<HTMLElement>('[data-nav]')) a.classList.toggle('on', a.dataset.nav === v);
+  if (v === 'stage') {
+    let tries = 0;
+    const t = window.setInterval(() => {
+      if (adoptCanvasIntoStage() || ++tries > 25) window.clearInterval(t);
+    }, 120);
+    window.setTimeout(() => { void sendStageState(); }, 700);
+  } else {
+    releaseCanvasFromStage();
+  }
   if (v !== 'create') window.scrollTo({ top: 0 });
   if (v === 'community') void loadCommunity();
   if (v === 'shelf') void renderShelf();
@@ -1577,6 +1586,27 @@ function stageFrameWin(): Window | null {
   return f?.contentWindow ?? null;
 }
 
+let stageCanvasHome: HTMLElement | null = null;
+/** 把主应用的 WebGL 3D 画布真正搬进 Mineradio 舞台（iframe 文档内），实时渲染在高斯卡片层 */
+function adoptCanvasIntoStage(): boolean {
+  const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
+  const doc = f?.contentDocument;
+  if (!doc || !doc.body) return false;
+  if (canvas.ownerDocument === doc) return true;
+  if (!stageCanvasHome) stageCanvasHome = canvas.parentElement;
+  doc.body.appendChild(canvas);
+  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:4;display:block;cursor:grab;touch-action:none;pointer-events:auto;';
+  return true;
+}
+
+function releaseCanvasFromStage(): void {
+  if (canvas.ownerDocument !== document && stageCanvasHome) {
+    canvas.style.cssText = '';
+    stageCanvasHome.insertBefore(canvas, stageCanvasHome.firstChild);
+  }
+  stageCanvasHome = null;
+}
+
 function dataUrlToBlob(dataUrl: string): Blob {
   const [head, b64] = dataUrl.split(',');
   const mime = /data:([^;]+);/.exec(head)?.[1] || 'image/jpeg';
@@ -1612,7 +1642,7 @@ async function sendStageState(): Promise<void> {
     const u = await currentImageDataUrls();
     img = u?.image ?? null;
   } catch {}
-  win.postMessage({ source: 'splatcard-host', type: 'splat-state', image: img, title: lastName }, '*');
+  win.postMessage({ source: 'splatcard-host', type: 'splat-state', image: img, title: lastName, time: timeOfDay, ambient: ambientMode }, '*');
 }
 
 async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: string): Promise<void> {
@@ -1790,12 +1820,28 @@ async function boot(): Promise<void> {
     showView('create');
   });
   window.addEventListener('message', (ev) => {
-    const m = ev.data as { source?: string; type?: string; image?: string; title?: string; prompt?: string } | null;
+    const m = ev.data as {
+      source?: string; type?: string; image?: string; title?: string; prompt?: string;
+      action?: string; value?: unknown;
+    } | null;
     if (!m || m.source !== 'splatcard') return;
     if (m.type === 'splat-ready') {
+      adoptCanvasIntoStage();
       void sendStageState();
     } else if ((m.type === 'splat-image' || m.type === 'splat-generate') && m.image) {
       void stageGenerateFromImage(m.image, m.title || 'splatcard', m.prompt);
+    } else if (m.type === 'splat-control') {
+      if (m.action === 'time' && (m.value === 'dawn' || m.value === 'noon' || m.value === 'night')) {
+        setTimeOfDay(m.value as TimeOfDay);
+      } else if (m.action === 'ambient' && typeof m.value === 'string' && AMBIENT_LABELS[m.value as AmbientMode]) {
+        setAmbient(m.value as AmbientMode);
+      } else if (m.action === 'fx') {
+        fxOn = !!m.value;
+        updateFxUI();
+        if (!fxOn) pinchFx.clear();
+      } else if (m.action === '3d') {
+        canvas.style.display = m.value ? 'block' : 'none';
+      }
     }
   });
   $('btn-shelf-refresh').addEventListener('click', () => void renderShelf());

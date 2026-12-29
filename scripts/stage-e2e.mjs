@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 const PORT = 4312;
 const server = await createServer({ root: process.cwd(), server: { port: PORT, strictPort: true, host: '127.0.0.1' }, logLevel: 'silent' });
 await server.listen();
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'] });
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
@@ -16,8 +16,18 @@ try {
   await page.evaluate(() => { location.hash = '#/stage'; });
   await page.waitForFunction(() => document.getElementById('stage-frame') && document.querySelector('[data-view="stage"]')?.hidden === false, null, { timeout: 10000 });
   const frame = page.frame({ url: /mineradio\/index\.html/ });
-  await frame.waitForSelector('#splatbridge-panel', { timeout: 30000 });
-  console.log('mineradio frame + bridge panel loaded:', await frame.evaluate(() => ({ title: document.title, panel: !!document.getElementById('splatbridge-panel'), canvas: document.querySelectorAll('canvas').length })));
+  await frame.waitForSelector('#fx-panel', { state: 'attached', timeout: 30000 });
+  await frame.waitForSelector('#splatbridge-panel', { state: 'attached', timeout: 15000 });
+  console.log('mineradio frame + bridge panel loaded:', await frame.evaluate(() => ({ title: document.title, panel: !!document.getElementById('splatbridge-panel'), embedded: !!document.querySelector('#fx-panel #splatbridge-panel'), canvas: document.querySelectorAll('canvas').length })));
+  // 主应用的 3D 画布是否真的被搬进舞台文档
+  await page.waitForTimeout(900);
+  const adopted = await frame.evaluate(() => !!document.getElementById('canvas'));
+  console.log('3d canvas adopted into Mineradio stage:', adopted);
+  if (!adopted) throw new Error('canvas not adopted into stage');
+  // 面板控件：时间→夜、氛围→萤火（主应用状态随之改变）
+  await frame.evaluate(() => { document.querySelector('#sb-time button[data-t="night"]').click(); document.querySelector('#sb-ambient button[data-a="firefly"]').click(); });
+  await page.waitForTimeout(300);
+  console.log('host state after panel control:', await page.evaluate(() => ({ time: document.getElementById('time-val').textContent, ambient: document.getElementById('ambient-val').textContent })));
   // 用当前示例图作为 stage 发图
   const img = await page.evaluate(async () => {
     const c = document.getElementById('canvas');
@@ -31,7 +41,7 @@ try {
   console.log('3d snapshot back in stage:', st);
   await page.click('#btn-stage-exit');
   await page.waitForFunction(() => document.querySelector('[data-view="stage"]')?.hidden === true && document.querySelector('[data-view="create"]')?.hidden === false, null, { timeout: 5000 });
-  console.log('exit stage ok');
+  console.log('exit stage ok; canvas back home:', await page.evaluate(() => !!document.querySelector('.stage #canvas')));
 } catch (err) {
   failed = true;
   console.error('STAGE E2E FAILED:', err);
