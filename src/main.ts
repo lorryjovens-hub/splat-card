@@ -15,7 +15,7 @@ import { createPinchFx, stageRectOf } from './pinchtake';
 import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
-import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig } from './meshy';
+import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob } from './meshy';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
   listComments, listPosts, setCommunityBase, toggleLike,
@@ -42,7 +42,7 @@ const QUALITIES: Record<string, Quality> = {
   fine: { label: '精细', maxSide: 1024, stride: 2 },
 };
 
-type Engine = 'browser' | 'sharp' | 'world' | 'meshy';
+type Engine = 'browser' | 'sharp' | 'world' | 'meshy' | 'seed3d';
 
 const IS_MOBILE = navigator.maxTouchPoints > 0 || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
@@ -77,6 +77,8 @@ let worldOk = false;
 let meshyOk = false;
 let meshyMock = false;
 let meshyMode: 'proxy' | 'custom' | 'direct' | 'none' = 'none';
+let seed3dOk = false;
+let seed3dMock = false;
 let lastMeshGlb: Uint8Array | null = null;
 let depthScale = 0.32;
 let autoOn = !params.has('still');
@@ -169,7 +171,7 @@ function updateEngineUI(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
     b.classList.toggle('on', b.dataset.e === engine);
   }
-  $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : engine === 'meshy' ? 'Meshy 网格' : '浏览器深度';
+  $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : engine === 'meshy' ? 'Meshy 网格' : engine === 'seed3d' ? 'Seed3D 网格' : '浏览器深度';
 }
 
 function onDepthProgress(p: DepthProgress, myToken: number): void {
@@ -252,6 +254,20 @@ async function processBlob(file: Blob, name: string): Promise<void> {
       g = await meshToGaussians(res.glb, 18000);
       if (my !== token) return;
       engineLabel = res.mock ? 'Meshy 网格（mock）' : 'Meshy 网格';
+      currentDepth = null;
+    } else if (engine === 'seed3d' && seed3dOk) {
+      showOverlay('Seed3D 正在生成 3D 模型…', seed3dMock ? 'mock 模式：验证 统一 Job → Seed3D → 高斯 链路' : '字节 Seed3D 1.0：单图生成带纹理 3D 网格（异步任务）');
+      await nextFrame();
+      const res = await runSeed3dJob(file, baseUrl);
+      if (my !== token) return;
+      lastMeshGlb = res.glb;
+      const glbBtn = document.getElementById('btn-glb');
+      if (glbBtn) glbBtn.hidden = false;
+      showOverlay('把网格采样成高斯…', '三角网格 → 18,000 个高斯点（保留模型纹理）');
+      await nextFrame();
+      g = await meshToGaussians(res.glb, 18000);
+      if (my !== token) return;
+      engineLabel = res.mock ? 'Seed3D 网格（mock）' : 'Seed3D 网格';
       currentDepth = null;
     } else {
       showOverlay('正在估计深度…', '首次需要加载约 27MB 的深度模型', 0);
@@ -368,6 +384,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button
   b.addEventListener('click', () => {
     if (b.disabled || !b.dataset.e || b.dataset.e === engine) return;
     if (b.dataset.e === 'meshy' && !meshyOk) return;
+    if (b.dataset.e === 'seed3d' && !seed3dOk) return;
     engine = b.dataset.e as Engine;
     updateEngineUI();
     if (lastFile) void processBlob(lastFile, lastName);
@@ -1944,6 +1961,17 @@ async function boot(): Promise<void> {
     });
   };
   refreshMeshy();
+  void detectSeed3d(baseUrl).then((h) => {
+    seed3dOk = h.ready;
+    seed3dMock = h.mock;
+    const btn = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="seed3d"]');
+    if (btn) {
+      btn.disabled = !h.ready;
+      btn.title = h.ready ? (h.mock ? 'Seed3D mock 模式' : 'Seed3D 图生 3D 已就绪') : '配置 SEED3D_API_KEY / SEED3D_CMD 并启动后端后可用';
+    }
+    const sv = document.getElementById('seed3d-val');
+    if (sv) sv.textContent = h.ready ? (h.mock ? 'Seed3D：已就绪（mock）' : 'Seed3D：已就绪') : 'Seed3D：未检测（后端设 SEED3D_API_KEY / SEED3D_CMD）';
+  });
   $('meshy-save').addEventListener('click', () => {
     saveMeshyConfig({
       base: $<HTMLInputElement>('meshy-base').value,

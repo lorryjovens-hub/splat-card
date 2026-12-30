@@ -177,6 +177,7 @@
               <button data-e="sharp" disabled title="启动 server/sharp_server.py 后可用">SHARP 后端</button>
               <button data-e="world" disabled title="启动世界模型后端（WORLD_CMD 或 --mock）后可用">世界模型</button>
               <button data-e="meshy" disabled title="配置 MESHY_API_KEY 并启动 server/sharp_server.py 后可用">Meshy 网格</button>
+              <button data-e="seed3d" disabled title="配置 SEED3D_API_KEY / SEED3D_CMD 并启动后端后可用（字节 Seed3D 1.0）">Seed3D 网格</button>
             </div>
             <button id="btn-glb" class="btn" type="button" hidden>下载 Meshy 网格 GLB</button>
             <div class="control-note" id="engine-note">
@@ -334,6 +335,7 @@
               <input id="meshy-base" class="comm-input" placeholder="后端地址（留空=同站 /api），如 http://127.0.0.1:8787/" />
               <input id="meshy-key" class="comm-input" type="password" placeholder="Meshy API Key（可选：浏览器直连 api.meshy.ai）" />
               <div class="control-note" id="meshy-note">方式一：本机跑 sharp_server.py 并设 MESHY_API_KEY，填后端地址；方式二：直接填 Meshy API Key（直连，若被跨域拦截请改用后端）。</div>
+              <div class="control-note" id="seed3d-val">Seed3D：未检测（后端设 SEED3D_API_KEY / SEED3D_CMD）</div>
               <button id="meshy-save" class="btn" type="button">保存 Meshy 设置</button>
             </div>
             <div class="card-box">

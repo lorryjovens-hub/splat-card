@@ -60,6 +60,10 @@ try {
   await page.click('#seg-engine button[data-e="meshy"]');
   await page.waitForFunction(() => (document.getElementById('info-engine')?.textContent || '').includes('Meshy'), null, { timeout: 30000 });
   console.log('3b meshy engine:', { engine: await page.textContent('#info-engine'), count: await page.textContent('#info-count'), groups: await page.locator('details.pg').count(), glbBtn: await page.evaluate(() => !document.getElementById('btn-glb')?.hidden) });
+  // 引擎：Seed3D（统一 Job 接口 mock）
+  await page.click('#seg-engine button[data-e="seed3d"]');
+  await page.waitForFunction(() => (document.getElementById('info-engine')?.textContent || '').includes('Seed3D'), null, { timeout: 30000 });
+  console.log('3c seed3d engine:', { engine: await page.textContent('#info-engine'), count: await page.textContent('#info-count') });
   await page.click('#seg-engine button[data-e="browser"]');
   await page.waitForTimeout(800);
   await page.click('#seg-engine button[data-e="browser"]');
@@ -99,7 +103,7 @@ try {
   // 设置 / 我的
   await page.click('.side-nav a[data-nav="settings"]');
   await page.waitForFunction(() => document.querySelector('[data-view="settings"]')?.hidden === false);
-  console.log('9 settings:', { ig: await page.textContent('#ig-val'), world: await page.textContent('#world-val'), meshy: await page.textContent('#meshy-val'), comm: await page.textContent('#comm-cfg-val'), tbGroups: await page.locator('.tb-group').count() });
+  console.log('9 settings:', { ig: await page.textContent('#ig-val'), world: await page.textContent('#world-val'), meshy: await page.textContent('#meshy-val'), seed3d: await page.textContent('#seed3d-val'), comm: await page.textContent('#comm-cfg-val'), tbGroups: await page.locator('.tb-group').count() });
   await page.click('.side-nav a[data-nav="me"]');
   await page.waitForFunction(() => document.querySelector('[data-view="me"]')?.hidden === false);
   console.log('10 me:', (await page.textContent('#me-account-body')).trim().slice(0, 60), '| badges:', await page.textContent('#me-badges-count'));

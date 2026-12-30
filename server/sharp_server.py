@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import uuid
 import base64
 import json
 import struct
@@ -159,6 +160,95 @@ def run_meshy(data: bytes, mock: bool) -> dict:
         glb = r.read()
     return {"ok": True, "mock": False, "taskId": tid, "glb": base64.b64encode(glb).decode(), "formats": list(urls.keys())}
 
+JOBS: dict = {}
+JOBS_LOCK = threading.Lock()
+
+
+def run_seed3d(data: bytes, mock: bool) -> dict:
+    """字节 Seed3D 1.0（图→3D 网格）。接法：--mock / SEED3D_CMD 模板({input}/{output}) / SEED3D_API_KEY(+SEED3D_API_URL/SEED3D_MODEL)。"""
+    if mock:
+        return {"ok": True, "mock": True, "taskId": "mock-seed3d", "glb": base64.b64encode(make_mock_glb()).decode(), "formats": ["glb"]}
+    cmd_tpl = os.environ.get("SEED3D_CMD", "").strip()
+    if cmd_tpl:
+        with tempfile.TemporaryDirectory(prefix="splatcard-seed3d-") as tmp:
+            src = Path(tmp) / "input.jpg"
+            dst = Path(tmp) / "output.glb"
+            src.write_bytes(data)
+            args = [a.replace("{input}", str(src)).replace("{output}", str(dst)) for a in shlex.split(cmd_tpl)]
+            proc = subprocess.run(args, capture_output=True, timeout=900)
+            if proc.returncode != 0:
+                raise RuntimeError("SEED3D_CMD 失败：" + proc.stderr.decode("utf-8", "ignore")[:300])
+            if not dst.exists():
+                raise RuntimeError("SEED3D_CMD 没有生成 {output}（应输出 GLB）")
+            return {"ok": True, "mock": False, "taskId": "cmd", "glb": base64.b64encode(dst.read_bytes()).decode(), "formats": ["glb"]}
+    key = os.environ.get("SEED3D_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("Seed3D 未配置：设 SEED3D_API_KEY（火山 Ark，按官方接入文档调整字段）或 SEED3D_CMD，或 --mock 试链路")
+    url = os.environ.get("SEED3D_API_URL", "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks").strip()
+    model = os.environ.get("SEED3D_MODEL", "seed3d-1.0").strip()
+    body = json.dumps({"model": model, "image": "data:image/jpeg;base64," + base64.b64encode(data).decode()}).encode()
+    req = urllib.request.Request(url, data=body, headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        created = json.loads(r.read().decode())
+    tid = created.get("id") or created.get("task_id") or created.get("result")
+    if not tid:
+        raise RuntimeError("Seed3D 未返回任务 id（把返回字段对到 SEED3D_API_URL 的接口）：" + str(created)[:200])
+    poll = url.rstrip("/") + "/" + str(tid)
+    deadline = time.time() + 900
+    glb_url = None
+    while time.time() < deadline:
+        time.sleep(5)
+        req = urllib.request.Request(poll, headers={"Authorization": "Bearer " + key})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            st = json.loads(r.read().decode())
+        status = str(st.get("status") or st.get("state") or "").lower()
+        if status in ("succeeded", "success", "completed"):
+            out = st.get("model_urls") or st.get("output") or {}
+            if isinstance(out, dict):
+                glb_url = out.get("glb") or out.get("glb_url") or out.get("url")
+            if not glb_url:
+                glb_url = st.get("glb_url") or st.get("url")
+            if not glb_url and isinstance(out, str) and out.startswith("http"):
+                glb_url = out
+            break
+        if status in ("failed", "canceled", "cancelled"):
+            raise RuntimeError("Seed3D 任务失败：" + str(st.get("error") or st)[:200])
+    if not glb_url:
+        raise RuntimeError("Seed3D 完成但没有 GLB 地址（按接口文档补解析）")
+    with urllib.request.urlopen(glb_url, timeout=180) as r:
+        glb = r.read()
+    return {"ok": True, "mock": False, "taskId": str(tid), "glb": base64.b64encode(glb).decode(), "formats": ["glb"]}
+
+
+def start_job(engine: str, data: bytes, mock: bool) -> str:
+    """统一异步任务：POST /api/generate?engine=... 返回 jobId，GET /api/jobs/{id} 轮询。"""
+    jid = uuid.uuid4().hex[:16]
+    now = time.time()
+    with JOBS_LOCK:
+        JOBS[jid] = {"id": jid, "engine": engine, "status": "queued", "createdAt": now, "updatedAt": now, "mock": mock}
+
+    def run() -> None:
+        with JOBS_LOCK:
+            JOBS[jid].update({"status": "running", "updatedAt": time.time()})
+        try:
+            if engine == "meshy":
+                r = run_meshy(data, mock)
+            elif engine == "seed3d":
+                r = run_seed3d(data, mock)
+            else:
+                raise RuntimeError("unknown engine: " + engine)
+            result = {"kind": "glb", "glb": r["glb"], "mock": r.get("mock", False), "taskId": r.get("taskId", ""), "formats": r.get("formats", [])}
+            with JOBS_LOCK:
+                JOBS[jid].update({"status": "succeeded", "result": result, "updatedAt": time.time()})
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"[sharp_server] job {jid} failed: {exc}\n")
+            with JOBS_LOCK:
+                JOBS[jid].update({"status": "failed", "error": str(exc), "updatedAt": time.time()})
+
+    threading.Thread(target=run, daemon=True).start()
+    return jid
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SplatCardSharp/0.1"
     sharp_repo: Path
@@ -198,6 +288,24 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._json(200, {"ok": True, "sharp": True, "device": self.device, "mock": self.mock})
             return
+        if path == "/api/engines":
+            self._json(200, {
+                "ok": True,
+                "engines": [
+                    {"id": "meshy", "ready": bool(self.mock or os.environ.get("MESHY_API_KEY")), "mock": self.mock},
+                    {"id": "seed3d", "ready": bool(self.mock or os.environ.get("SEED3D_API_KEY") or os.environ.get("SEED3D_CMD")), "mock": self.mock},
+                ],
+            })
+            return
+        if path.startswith("/api/jobs/"):
+            jid = path.split("/api/jobs/", 1)[1]
+            with JOBS_LOCK:
+                job = JOBS.get(jid)
+            if not job:
+                self._json(404, {"ok": False, "error": "job not found"})
+                return
+            self._json(200, {"ok": True, "job": job})
+            return
         if path == "/api/meshy/health":
             self._json(200, {
                 "ok": True,
@@ -215,13 +323,13 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path in ("/", "/api"):
-            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp", "/api/world/health", "/api/world", "/api/meshy/health", "/api/meshy"]})
+            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp", "/api/world/health", "/api/world", "/api/meshy/health", "/api/meshy", "/api/engines", "/api/jobs/{id}", "/api/generate?engine="]})
             return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?")[0]
-        if path not in ("/api/sharp", "/api/world", "/api/meshy"):
+        if path not in ("/api/sharp", "/api/world", "/api/meshy") and not path.startswith("/api/generate"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -241,6 +349,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/meshy":
                 self._json(200, run_meshy(data, self.mock))
+                return
+            if path.startswith("/api/generate"):
+                engine = "meshy"
+                if "engine=" in self.path:
+                    engine = self.path.split("engine=", 1)[1].split("&", 1)[0]
+                if engine not in ("meshy", "seed3d"):
+                    self._json(400, {"ok": False, "error": "unknown engine"})
+                    return
+                jid = start_job(engine, data, self.mock)
+                self._json(202, {"ok": True, "jobId": jid, "engine": engine})
                 return
             if self.mock:
                 self._bytes(200, make_mock_ply())
