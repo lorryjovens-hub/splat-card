@@ -1081,7 +1081,9 @@ function renderMe(): void {
   }
 }
 
+let pendingView: ViewName | null = null;
 function showView(v: ViewName): void {
+  if (pendingView === v) pendingView = null;
   // 舞台是覆盖层：底层保留创作页可见，保证 3D 画布有尺寸可截图
   const keepCreate = v === 'stage';
   for (const sec of document.querySelectorAll<HTMLElement>('[data-view]')) {
@@ -1296,12 +1298,15 @@ function renderCommunityFeed(): void {
     : communityPosts;
   for (const post of list) {
     const card = document.createElement('article');
-    card.className = 'comm-card';
+    card.className = 'comm-card comm-clickable';
+    card.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      void openPostDetail(post);
+    });
     const img = document.createElement('img');
     img.src = assetUrl(post.thumb_url || post.image_url, base);
     img.alt = post.title;
     img.loading = 'lazy';
-    img.addEventListener('click', () => void openPostDetail(post));
     const body = document.createElement('div');
     body.className = 'comm-card-body';
     const title = document.createElement('div');
@@ -1893,6 +1898,13 @@ function renderLibrary(): void {
     const el = document.createElement(it.link ? 'a' : 'div');
     el.className = 'lib-card';
     if (it.link) el.setAttribute('href', it.link);
+    else if (it.kind === 'badges') {
+      el.classList.add('lib-clickable');
+      el.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        openBadges();
+      });
+    }
     const img = document.createElement('img');
     img.src = it.img;
     img.alt = it.title;
@@ -2531,8 +2543,12 @@ async function boot(): Promise<void> {
     });
   });
   const go = (hash: string, v: ViewName): void => {
+    if (location.hash === hash) {
+      showView(v);
+      return;
+    }
+    pendingView = v;
     location.hash = hash;
-    showView(v);
   };
   for (const id of ['home-start', 'home-card-create']) $(id).addEventListener('click', () => go('#/create', 'create'));
   for (const id of ['home-stage', 'home-card-stage']) $(id).addEventListener('click', () => go('#/stage', 'stage'));

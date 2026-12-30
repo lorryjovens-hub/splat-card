@@ -1471,3 +1471,11 @@ details.pg > .btn { margin: 0 12px 10px; }
 /* v9.1 真模型查看器 */
 .mesh-modal-card { max-width: min(94vw, 820px); }
 .mesh-canvas { width: 100%; height: min(62vh, 520px); border-radius: 16px; background: radial-gradient(closest-side, #191b2c, #07080f); display: block; cursor: grab; touch-action: none; }
+
+
+/* v9.4 列表点击反馈 */
+.comm-clickable { cursor: pointer; }
+.comm-clickable .comm-card-title { cursor: pointer; }
+.comm-card:active, .lib-card:active, .hg-card:active { transform: scale(.975); }
+.lib-clickable { cursor: pointer; }
+.lib-card { cursor: pointer; }
