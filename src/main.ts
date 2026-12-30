@@ -16,7 +16,7 @@ import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
 import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob } from './meshy';
-import { assetFileUrl, createAsset, getAsset } from './assets';
+import { assetFileUrl, assetsBase, createAsset, getAsset } from './assets';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
   listComments, listPosts, setCommunityBase, toggleLike,
@@ -1061,15 +1061,21 @@ function showView(v: ViewName): void {
   for (const a of document.querySelectorAll<HTMLElement>('[data-nav]')) a.classList.toggle('on', a.dataset.nav === v);
   if (v === 'stage') {
     prepareStageFrame();
+    const f = document.getElementById('stage-frame') as HTMLIFrameElement | null;
+    const loaded = !!f && (f.getAttribute('src') || '').includes('mineradio') && !!f.contentDocument && f.contentDocument.URL.includes('/mineradio/');
     const loading = document.getElementById('stage-loading');
-    if (loading) loading.hidden = false;
+    if (loading) loading.hidden = loaded;
+    if (loaded) {
+      adoptCanvasIntoStage();
+      void sendStageState();
+    }
     let tries = 0;
     const t = window.setInterval(() => {
       if (adoptCanvasIntoStage() || ++tries > 120) window.clearInterval(t);
     }, 150);
   } else {
+    // 离开舞台只搬回画布，不再销毁 iframe：第二次进入秒开（首次加载后可复用）
     releaseCanvasFromStage();
-    unloadStageFrame();
   }
   if (v !== 'create') window.scrollTo({ top: 0 });
   if (v === 'community') void loadCommunity();
@@ -1078,6 +1084,7 @@ function showView(v: ViewName): void {
   if (v === 'settings') void loadJobs();
   if (v === 'work') void renderWork(currentWorkId);
   if (v === 'create') void startDemoIfNeeded();
+  if (v === 'home') void loadHomeFlow();
   if (v === 'settings') syncSettingsUI();
 }
 
@@ -1808,6 +1815,55 @@ async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: s
   }
 }
 
+// ---------- 首页作品流 ----------
+async function loadHomeFlow(): Promise<void> {
+  const wrap = document.getElementById('home-gallery');
+  const flow = document.getElementById('home-flow');
+  const note = document.getElementById('home-gallery-note');
+  if (!wrap || !flow) return;
+  const items: { img: string; title: string; link: string; tag: string }[] = [];
+  try {
+    const base = communityBase();
+    const token = Array.isArray(localStorage.getItem('splatcard.laap.session')) ? null : laapSession?.accessToken;
+    const posts = await listPosts(base, 'new', token);
+    for (const p of posts.slice(0, 12)) {
+      items.push({ img: assetUrl(p.thumb_url || p.image_url, base), title: p.title || '社区作品', link: '#/community', tag: '社区 · ' + (p.author?.name || '匿名') });
+    }
+  } catch { /* 社区未连接 */ }
+  try {
+    const r = await fetch(`${assetsBase()}/assets?limit=12`, { signal: AbortSignal.timeout(2500) });
+    if (r.ok) {
+      const j = (await r.json()) as { assets?: { id: string; title?: string; image_url: string; poster_url?: string }[] };
+      for (const a of (j.assets || []).slice(0, 12)) {
+        items.push({ img: assetFileUrl(a.poster_url || a.image_url), title: a.title || '分享卡片', link: `#/w/${a.id}`, tag: '分享页' });
+      }
+    }
+  } catch { /* 资产服务未连接 */ }
+  if (!items.length) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  flow.innerHTML = '';
+  for (const it of items) {
+    const a = document.createElement('a');
+    a.className = 'hg-card';
+    a.href = it.link;
+    const img = document.createElement('img');
+    img.src = it.img;
+    img.alt = it.title;
+    img.loading = 'lazy';
+    img.onerror = () => { img.style.display = 'none'; };
+    const cap = document.createElement('div');
+    cap.className = 'hg-cap';
+    const b = document.createElement('b');
+    b.textContent = it.title;
+    const sp = document.createElement('span');
+    sp.textContent = it.tag;
+    cap.append(b, sp);
+    a.append(img, cap);
+    flow.appendChild(a);
+  }
+  if (note) note.textContent = `${items.length} 件 · 左右滑动查看`;
+}
+
 // ---------- 分享页 /w/:id ----------
 let currentWorkId = '';
 let lastPosterBlob: Blob | null = null;
@@ -2269,6 +2325,7 @@ async function boot(): Promise<void> {
     void shelfLoadIntoCreate(it).catch((err) => showNotice(`载入失败：${(err as Error).message}`));
   });
   syncMusicUI();
+  void loadHomeFlow();
   window.addEventListener('hashchange', router);
   router();
 

@@ -56,6 +56,17 @@ class H(BaseHTTPRequestHandler):
         if p in ("/health", "/api/health"):
             conn = db(); n = conn.execute("SELECT COUNT(*) c FROM assets").fetchone()["c"]; conn.close()
             self._json(200, {"ok": True, "assets": n}); return
+        if p == "/assets":
+            try:
+                limit = int(self.path.split("limit=", 1)[1].split("&", 1)[0]) if "limit=" in self.path else 12
+            except Exception:  # noqa: BLE001
+                limit = 12
+            limit = max(1, min(60, limit))
+            conn = db()
+            rows = conn.execute("SELECT * FROM assets ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+            conn.close()
+            self._json(200, {"ok": True, "assets": [self._dict(r) for r in rows]})
+            return
         if p.startswith("/assets/"):
             aid = p[len("/assets/"):]
             conn = db(); row = conn.execute("SELECT * FROM assets WHERE id=?", (aid,)).fetchone()
