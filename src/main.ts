@@ -17,6 +17,7 @@ import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type 
 import { detectWorld, runWorld } from './world';
 import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob, detectSeedworld, runSeedworld } from './meshy';
 import { assetFileUrl, assetsBase, createAsset, getAsset } from './assets';
+import { MeshViewer } from './meshview';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
   listComments, listPosts, setCommunityBase, toggleLike,
@@ -295,6 +296,8 @@ async function processBlob(file: Blob, name: string): Promise<void> {
       lastMeshGlb = res.glb;
       const glbBtn = document.getElementById('btn-glb');
       if (glbBtn) glbBtn.hidden = false;
+      const mvBtn = document.getElementById('btn-mesh-view');
+      if (mvBtn) mvBtn.hidden = false;
       showOverlay('把网格采样成高斯…', '三角网格 → 18,000 个高斯点（保留模型纹理）');
       await nextFrame();
       g = await meshToGaussians(res.glb, 18000);
@@ -314,6 +317,8 @@ async function processBlob(file: Blob, name: string): Promise<void> {
       lastMeshGlb = res.glb;
       const glbBtn = document.getElementById('btn-glb');
       if (glbBtn) glbBtn.hidden = false;
+      const mvBtn = document.getElementById('btn-mesh-view');
+      if (mvBtn) mvBtn.hidden = false;
       showOverlay('把网格采样成高斯…', '三角网格 → 18,000 个高斯点（保留模型纹理）');
       await nextFrame();
       g = await meshToGaussians(res.glb, 18000);
@@ -410,6 +415,18 @@ $('btn-png').addEventListener('click', async () => {
   const blob = await viewer.captureBlob();
   if (blob) downloadBlob(blob, `${lastName}-card.png`);
 });
+let meshViewer: MeshViewer | null = null;
+$('btn-mesh-view').addEventListener('click', () => {
+  if (!lastMeshGlb) return;
+  const modal = document.getElementById('mesh-modal');
+  if (modal) modal.hidden = false;
+  const canvas = document.getElementById('mesh-canvas') as HTMLCanvasElement | null;
+  if (!canvas) return;
+  if (!meshViewer) meshViewer = new MeshViewer(canvas);
+  void meshViewer.open(lastMeshGlb, baseUrl).catch((err) => { showNotice('模型查看失败：' + (err as Error).message); });
+});
+$('mesh-close').addEventListener('click', () => { const m = document.getElementById('mesh-modal'); if (m) m.hidden = true; });
+$('mesh-backdrop').addEventListener('click', () => { const m = document.getElementById('mesh-modal'); if (m) m.hidden = true; });
 $('btn-glb').addEventListener('click', () => {
   if (!lastMeshGlb) return;
   downloadBlob(new Blob([lastMeshGlb as unknown as BlobPart], { type: 'model/gltf-binary' }), `${lastName}.glb`);

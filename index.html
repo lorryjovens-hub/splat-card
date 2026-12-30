@@ -210,7 +210,8 @@
               <button data-e="meshy" disabled title="配置 MESHY_API_KEY 并启动 server/sharp_server.py 后可用">Meshy 网格</button>
               <button data-e="seed3d" disabled title="配置 SEED3D_API_KEY / SEED3D_CMD 并启动后端后可用（字节 Seed3D 1.0）">Seed3D 网格</button>
             </div>
-            <button id="btn-glb" class="btn" type="button" hidden>下载 Meshy 网格 GLB</button>
+            <button id="btn-glb" class="btn" type="button" hidden>下载网格 GLB</button>
+            <button id="btn-mesh-view" class="btn" type="button" hidden>查看真模型</button>
             <div class="control-note" id="engine-note">
               浏览器深度：本地运行深度估计 + 3DGS，手机也能用。SHARP 后端：PC/GPU 上跑苹果 SHARP，单图前馈出百万级高斯。
             </div>
@@ -438,6 +439,14 @@
       <button id="btn-stage-exit" class="btn primary stage-exit" type="button">← 退出舞台</button>
     </section>
 
+    <div class="modal" id="mesh-modal" hidden>
+      <div class="modal-backdrop" id="mesh-backdrop"></div>
+      <div class="modal-card mesh-modal-card" role="dialog" aria-modal="true" aria-label="真模型查看器">
+        <div class="modal-head"><b>3D 网格模型 · GLB 直出</b><button class="modal-close" id="mesh-close" type="button" aria-label="关闭">✕</button></div>
+        <canvas id="mesh-canvas" class="mesh-canvas"></canvas>
+        <div class="control-note" id="mesh-note">拖拽旋转 · 滚轮缩放</div>
+      </div>
+    </div>
     <div class="modal" id="world-modal" hidden>
       <div class="modal-backdrop" id="world-backdrop"></div>
       <div class="modal-card world-modal-card" role="dialog" aria-modal="true" aria-label="4D 世界">
