@@ -1978,6 +1978,8 @@ function closeShareModal(): void {
 }
 
 async function boot(): Promise<void> {
+  // 先跑路由：即使 3D/WebGL 初始化受阻，首页与导航也能正常显示
+  try { router(); } catch { /* ignore */ }
   // 账号 UI 不依赖 WebGL：即使设备不支持 3D 渲染，登录/账号面板也要可用
   wireLaap();
   void restoreLaap();
