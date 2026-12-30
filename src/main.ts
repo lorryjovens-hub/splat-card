@@ -171,10 +171,39 @@ function updateQualityUI(): void {
 }
 
 function updateEngineUI(): void {
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-mode button')) {
+  b.addEventListener('click', () => {
+    const m = b.dataset.m;
+    let next: Engine = engine;
+    if (m === 'card') {
+      next = 'browser';
+    } else if (m === 'model') {
+      if (seed3dOk) next = 'seed3d';
+      else if (meshyOk) next = 'meshy';
+      else {
+        showNotice('生成高质量真模型需要 Seed3D 或 Meshy：请启动 server/sharp_server.py（--mock 或配置 Key），或在「设置 → Meshy」填后端/API Key。暂用高斯卡片引擎。');
+        next = 'browser';
+      }
+    } else if (m === 'world') {
+      if (worldOk) next = 'world';
+      else {
+        showNotice('生成世界需要世界模型后端（HARPY 世界模型 / SeedWorld）：启动 server/sharp_server.py 并配置后可用，当前先用高斯卡片。');
+        next = 'browser';
+      }
+    }
+    if (next === engine) { updateEngineUI(); return; }
+    engine = next;
+    updateEngineUI();
+    if (lastFile) void processBlob(lastFile, lastName);
+  });
+}
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
     b.classList.toggle('on', b.dataset.e === engine);
   }
   $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : engine === 'meshy' ? 'Meshy 网格' : engine === 'seed3d' ? 'Seed3D 网格' : '浏览器深度';
+  const mode = engine === 'world' ? 'world' : engine === 'seed3d' || engine === 'meshy' ? 'model' : 'card';
+  for (const mb of document.querySelectorAll<HTMLButtonElement>('#seg-mode button')) mb.classList.toggle('on', mb.dataset.m === mode);
 }
 
 function onDepthProgress(p: DepthProgress, myToken: number): void {
@@ -1048,6 +1077,7 @@ function showView(v: ViewName): void {
   if (v === 'me') renderMe();
   if (v === 'settings') void loadJobs();
   if (v === 'work') void renderWork(currentWorkId);
+  if (v === 'create') void startDemoIfNeeded();
   if (v === 'settings') syncSettingsUI();
 }
 
@@ -1977,6 +2007,18 @@ function closeShareModal(): void {
   if (modal) modal.hidden = true;
 }
 
+let demoStarted = false;
+async function startDemoIfNeeded(): Promise<void> {
+  if (demoStarted || lastFile) return;
+  demoStarted = true;
+  try {
+    const blob = await makeDemoImage();
+    await processBlob(blob, '暮色山谷');
+  } catch (err) {
+    showNotice('示例加载失败：' + (err as Error).message);
+  }
+}
+
 async function boot(): Promise<void> {
   // 先跑路由：即使 3D/WebGL 初始化受阻，首页与导航也能正常显示
   try { router(); } catch { /* ignore */ }
@@ -2306,13 +2348,16 @@ async function boot(): Promise<void> {
     }
   });
 
-  // 首屏自动跑示例
-  try {
-    const blob = await makeDemoImage();
-    await processBlob(blob, '暮色山谷');
-  } catch (err) {
-    hideOverlay();
-    showNotice(`示例加载失败：${(err as Error).message}`);
+  // 首屏示例：首页（Landing）不急着下载 27MB 深度模型，等进入创作页再跑
+  if (location.hash === '#/create') {
+    try {
+      const blob = await makeDemoImage();
+      await processBlob(blob, '暮色山谷');
+      demoStarted = true;
+    } catch (err) {
+      hideOverlay();
+      showNotice(`示例加载失败：${(err as Error).message}`);
+    }
   }
 }
 

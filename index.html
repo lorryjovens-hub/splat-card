@@ -191,7 +191,13 @@
           </div>
 
           <div class="control">
-            <div class="control-head"><span>引擎</span></div>
+            <div class="control-head"><span>生成方式</span></div>
+            <div class="seg seg-mode" id="seg-mode">
+              <button data-m="card" class="on">高斯卡片</button>
+              <button data-m="model">生成模型</button>
+              <button data-m="world">生成世界</button>
+            </div>
+            <div class="control-head" style="margin-top:10px"><span>引擎</span></div>
             <div class="seg" id="seg-engine">
               <button data-e="browser" class="on">浏览器深度</button>
               <button data-e="sharp" disabled title="启动 server/sharp_server.py 后可用">SHARP 后端</button>
