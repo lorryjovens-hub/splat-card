@@ -1479,3 +1479,14 @@ details.pg > .btn { margin: 0 12px 10px; }
 .comm-card:active, .lib-card:active, .hg-card:active { transform: scale(.975); }
 .lib-clickable { cursor: pointer; }
 .lib-card { cursor: pointer; }
+
+
+/* v9.5 橱窗预设 */
+.showcase-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; margin: 4px 0 2px; }
+.showcase-strip::-webkit-scrollbar { height: 5px; }
+.showcase-strip::-webkit-scrollbar-thumb { background: rgba(155,140,255,.35); border-radius: 99px; }
+.sc-item { flex: 0 0 96px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); background: #0b0d15; cursor: pointer; padding: 0; text-align: left; font: inherit; color: inherit; transition: transform .2s cubic-bezier(.16,1,.3,1), border-color .2s; }
+.sc-item:hover { transform: translateY(-2px); border-color: rgba(155,140,255,.5); }
+.sc-item:active { transform: scale(.97); }
+.sc-item img { width: 100%; height: 62px; object-fit: cover; display: block; }
+.sc-item span { display: block; font-size: 10px; padding: 4px 6px 5px; color: rgba(233,231,255,.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

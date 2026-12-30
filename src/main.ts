@@ -395,9 +395,9 @@ fileInput.addEventListener('change', () => {
   if (f) void processBlob(f, f.name || 'image');
 });
 
-$('btn-sample').addEventListener('click', async () => {
-  const blob = await makeDemoImage();
-  void processBlob(blob, '暮色山谷');
+$('btn-sample').addEventListener('click', () => {
+  showcaseIdx = (showcaseIdx + 1) % SHOWCASE.length;
+  void loadShowcase(showcaseIdx);
 });
 
 $('btn-auto').addEventListener('click', () => setAuto(!autoOn));
@@ -2305,15 +2305,43 @@ function closeShareModal(): void {
   if (modal) modal.hidden = true;
 }
 
+const SHOWCASE = [
+  { file: 'showcase/tree.jpg', title: '圣诞街角' },
+  { file: 'showcase/wreath.jpg', title: '圣诞花环' },
+  { file: 'showcase/gifts.jpg', title: '树下礼物' },
+  { file: 'showcase/poster.jpg', title: '音乐年鉴海报' },
+];
+let showcaseIdx = 0;
+async function showcaseBlob(i: number): Promise<Blob> {
+  const it = SHOWCASE[i] || SHOWCASE[0];
+  const res = await fetch(new URL(it.file, baseUrl));
+  if (!res.ok) throw new Error(`橱窗图加载失败 ${res.status}`);
+  return await res.blob();
+}
+async function loadShowcase(i: number): Promise<void> {
+  const it = SHOWCASE[((i % SHOWCASE.length) + SHOWCASE.length) % SHOWCASE.length];
+  lastPrompt = '';
+  try {
+    const blob = await showcaseBlob(i);
+    await processBlob(blob, it.title);
+  } catch (err) {
+    showNotice(`橱窗图不可用：${(err as Error).message}`);
+  }
+}
+
 let demoStarted = false;
 async function startDemoIfNeeded(): Promise<void> {
   if (demoStarted || lastFile) return;
   demoStarted = true;
   try {
-    const blob = await makeDemoImage();
-    await processBlob(blob, '暮色山谷');
-  } catch (err) {
-    showNotice('示例加载失败：' + (err as Error).message);
+    await loadShowcase(0);
+  } catch {
+    try {
+      const blob = await makeDemoImage();
+      await processBlob(blob, '暮色山谷');
+    } catch (err) {
+      showNotice('示例加载失败：' + (err as Error).message);
+    }
   }
 }
 
@@ -2542,6 +2570,25 @@ async function boot(): Promise<void> {
       if (st) st.textContent = '分享文案已复制到剪贴板';
     });
   });
+  const strip = document.getElementById('showcase-strip');
+  if (strip) {
+    strip.innerHTML = '';
+    SHOWCASE.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sc-item';
+      b.title = '生成「' + it.title + '」的 3D 高斯卡片';
+      const img = document.createElement('img');
+      img.src = new URL(it.file, baseUrl).href;
+      img.alt = it.title;
+      img.loading = 'lazy';
+      const sp = document.createElement('span');
+      sp.textContent = it.title;
+      b.append(img, sp);
+      b.addEventListener('click', () => void loadShowcase(i));
+      strip.appendChild(b);
+    });
+  }
   const go = (hash: string, v: ViewName): void => {
     if (location.hash === hash) {
       showView(v);
