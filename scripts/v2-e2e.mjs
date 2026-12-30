@@ -99,7 +99,7 @@ try {
   // 设置 / 我的
   await page.click('.side-nav a[data-nav="settings"]');
   await page.waitForFunction(() => document.querySelector('[data-view="settings"]')?.hidden === false);
-  console.log('9 settings:', { ig: await page.textContent('#ig-val'), world: await page.textContent('#world-val'), comm: await page.textContent('#comm-cfg-val') });
+  console.log('9 settings:', { ig: await page.textContent('#ig-val'), world: await page.textContent('#world-val'), meshy: await page.textContent('#meshy-val'), comm: await page.textContent('#comm-cfg-val'), tbGroups: await page.locator('.tb-group').count() });
   await page.click('.side-nav a[data-nav="me"]');
   await page.waitForFunction(() => document.querySelector('[data-view="me"]')?.hidden === false);
   console.log('10 me:', (await page.textContent('#me-account-body')).trim().slice(0, 60), '| badges:', await page.textContent('#me-badges-count'));

@@ -15,7 +15,7 @@ import { createPinchFx, stageRectOf } from './pinchtake';
 import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
-import { detectMeshy, runMeshy, meshToGaussians } from './meshy';
+import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig } from './meshy';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
   listComments, listPosts, setCommunityBase, toggleLike,
@@ -76,6 +76,7 @@ let sharpOk = false;
 let worldOk = false;
 let meshyOk = false;
 let meshyMock = false;
+let meshyMode: 'proxy' | 'custom' | 'direct' | 'none' = 'none';
 let lastMeshGlb: Uint8Array | null = null;
 let depthScale = 0.32;
 let autoOn = !params.has('still');
@@ -1049,6 +1050,11 @@ function syncSettingsUI(): void {
   $('ig-mode').textContent = IMAGE_PROVIDER_LABELS[imageGen.provider];
   const cb = document.getElementById('comm-base') as HTMLInputElement | null;
   if (cb) cb.value = (() => { try { return localStorage.getItem('splatcard.community') || ''; } catch { return ''; } })();
+  const mc = loadMeshyConfig();
+  const mb = document.getElementById('meshy-base') as HTMLInputElement | null;
+  const mk = document.getElementById('meshy-key') as HTMLInputElement | null;
+  if (mb) mb.value = mc.base;
+  if (mk) mk.value = mc.key;
   $('comm-cfg-val').textContent = communityBase();
 }
 
@@ -1917,17 +1923,34 @@ async function boot(): Promise<void> {
   window.addEventListener('hashchange', router);
   router();
 
-  void detectMeshy(baseUrl).then((h) => {
-    meshyOk = h.meshy;
-    meshyMock = h.mock;
-    if (!h.meshy) return;
-    const btn = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="meshy"]');
-    if (btn) {
-      btn.disabled = false;
-      btn.title = h.mock ? 'Meshy mock（后端 --mock 模式）' : 'Meshy 图生 3D 已就绪（MESHY_API_KEY）';
-    }
-    const note = document.getElementById('engine-note');
-    if (note) note.textContent = '已检测到 Meshy 图生 3D：引擎里可选「Meshy 网格」，样张会变成带纹理的 3D 高斯卡片并可下载 GLB。' + note.textContent;
+  const refreshMeshy = (): void => {
+    void detectMeshy(baseUrl).then((h) => {
+      meshyOk = h.meshy;
+      meshyMock = h.mock;
+      meshyMode = h.mode;
+      const btn = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="meshy"]');
+      if (btn) {
+        btn.disabled = !h.meshy;
+        btn.title = h.meshy
+          ? h.mock ? 'Meshy mock（后端 --mock 模式）' : h.mode === 'direct' ? 'Meshy 直连已配置（API Key）' : 'Meshy 图生 3D 已就绪'
+          : '配置 Meshy 后端地址或 API Key 后可用';
+      }
+      const mv = document.getElementById('meshy-val');
+      if (mv) mv.textContent = h.meshy ? (h.mock ? '已就绪（mock）' : h.mode === 'direct' ? '已配置（直连 Key）' : '已就绪') : '未配置';
+      const mn = document.getElementById('meshy-note');
+      if (mn) mn.textContent = h.meshy ? 'Meshy 已就绪：引擎里可选「Meshy 网格」。' : '未配置：填本机后端地址（python3 server/sharp_server.py，设 MESHY_API_KEY）或直接填 Meshy API Key。';
+      const note = document.getElementById('engine-note');
+      if (note && h.meshy) note.textContent = '已检测到 Meshy 图生 3D：引擎里可选「Meshy 网格」，样张会变成带纹理的 3D 高斯卡片并可下载 GLB。' + note.textContent;
+    });
+  };
+  refreshMeshy();
+  $('meshy-save').addEventListener('click', () => {
+    saveMeshyConfig({
+      base: $<HTMLInputElement>('meshy-base').value,
+      key: $<HTMLInputElement>('meshy-key').value,
+    });
+    refreshMeshy();
+    setTimeout(() => showNotice('Meshy 设置已保存'), 300);
   });
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;

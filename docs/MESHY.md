@@ -24,3 +24,10 @@
 
 - 单测 `tests/meshy.test.ts`：mock GLB（立方体+顶点色）→ 采样 3000 高斯，坐标在 ±1 内、颜色 0..1、协方差/不透明度有效；非 GLB 报错。
 - `v2-e2e` 新增步骤 `3b meshy engine`：切到 Meshy（mock 后端）→ `info-engine` 含 Meshy、`details.pg` 3 组、`#btn-glb` 显示、高斯数量更新。
+
+
+## v7.1：Meshy 在静态线上站点也可用（设置页）
+
+- 设置（`#/settings`）新增「Meshy 图生 3D」卡片：`#meshy-base`（自建后端地址，留空=同站 `/api`）、`#meshy-key`（Meshy API Key，保存到本机 `localStorage['splatcard.meshy']`）
+- `detectMeshy` 探测顺序：同站代理 → 自定义后端 `/api/meshy/health` → 直连 Key；`runMeshy` 依次尝试代理、自定义后端，最后用 Key 在浏览器直连 `https://api.meshy.ai/openapi/v2/image-to-3d`（POST 创建 → 每 5s 轮询 → 下载 GLB）
+- 工具栏也按功能分组（操作 / 视角 / 导出 / 沉浸交互），组间用细线分隔

@@ -98,18 +98,25 @@
             </div>
           </div>
           <div class="toolbar">
-            <button id="btn-upload" class="btn primary">更换图片</button>
-            <button id="btn-sample" class="btn">示例</button>
-            <button id="btn-auto" class="btn toggle on" aria-pressed="true">自动旋转</button>
-            <button id="btn-reset" class="btn">重置视角</button>
-            <span class="sep"></span>
-            <button id="btn-ply" class="btn">导出 .PLY</button>
-            <button id="btn-splat" class="btn">导出 .SPLAT</button>
-            <button id="btn-png" class="btn">保存 PNG</button>
-            <button id="btn-clip" class="btn" title="录制 4 秒循环短片（WebM，含环境粒子与雪景球）">导出短片</button>
-            <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
-            <button id="btn-ar" class="btn vr" hidden title="把卡片放到真实桌面（WebXR AR）">AR 放桌面</button>
-            <button id="btn-gesture" class="btn gesture" title="用摄像头隔空手势操作（MediaPipe 手部识别）">隔空手势</button>
+            <span class="tb-group">
+              <button id="btn-upload" class="btn primary">更换图片</button>
+              <button id="btn-sample" class="btn">示例</button>
+            </span>
+            <span class="tb-group">
+              <button id="btn-auto" class="btn toggle on" aria-pressed="true">自动旋转</button>
+              <button id="btn-reset" class="btn">重置视角</button>
+            </span>
+            <span class="tb-group">
+              <button id="btn-ply" class="btn">导出 .PLY</button>
+              <button id="btn-splat" class="btn">导出 .SPLAT</button>
+              <button id="btn-png" class="btn">保存 PNG</button>
+              <button id="btn-clip" class="btn" title="录制 4 秒循环短片（WebM，含环境粒子与雪景球）">导出短片</button>
+            </span>
+            <span class="tb-group">
+              <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
+              <button id="btn-ar" class="btn vr" hidden title="把卡片放到真实桌面（WebXR AR）">AR 放桌面</button>
+              <button id="btn-gesture" class="btn gesture" title="用摄像头隔空手势操作（MediaPipe 手部识别）">隔空手势</button>
+            </span>
           </div>
         </section>
 
@@ -321,6 +328,13 @@
               <div class="control-note" id="world-note">—</div>
               <button id="world-check" class="btn" type="button">重新检测</button>
               <div class="control-note">路线：① 本机/GPU 跑 apple/ml-sharp 或开源的 HunyuanWorld-Mirror（输出 3DGS .ply）→ 启动 sharp_server.py 并设 WORLD_CMD；② World Labs Marble/Atlas API（闭源，需 Key，Marble 将于 2027-01-08 停止）。</div>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>Meshy 图生 3D</span><b id="meshy-val">未检测</b></div>
+              <input id="meshy-base" class="comm-input" placeholder="后端地址（留空=同站 /api），如 http://127.0.0.1:8787/" />
+              <input id="meshy-key" class="comm-input" type="password" placeholder="Meshy API Key（可选：浏览器直连 api.meshy.ai）" />
+              <div class="control-note" id="meshy-note">方式一：本机跑 sharp_server.py 并设 MESHY_API_KEY，填后端地址；方式二：直接填 Meshy API Key（直连，若被跨域拦截请改用后端）。</div>
+              <button id="meshy-save" class="btn" type="button">保存 Meshy 设置</button>
             </div>
             <div class="card-box">
               <div class="control-head"><span>社区后端</span><b id="comm-cfg-val">默认</b></div>

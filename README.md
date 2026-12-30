@@ -23,6 +23,7 @@
 
 - 新增第四种引擎 **Meshy 网格**：后端 `POST /api/meshy` 代理 Meshy Image-to-3D（`MESHY_API_KEY`，`--mock` 可跑通链路），前端把返回的 GLB 网格采样成 18,000 个高斯点（保留贴图/顶点色）交给我们的卡片渲染，并可下载 GLB（`#btn-glb`）
 - 右侧面板重排为三组可折叠卡片（素材与 AI 作画 / 3D 生成（引擎）/ 视觉与氛围），手机滚动更短
+- 设置页新增 Meshy 配置（后端地址 / API Key 直连，`localStorage['splatcard.meshy']`），静态线上站点填 Key 或后端地址即可启用；工具栏按「操作 / 视角 / 导出 / 沉浸交互」分组
 - 详见 [`docs/MESHY.md`](docs/MESHY.md)
 
 ## v6：深度融合——直接改在 Mineradio 上

@@ -3,20 +3,106 @@
  *  交给我们的 SplatViewer 渲染成 3D 卡片，并保留 GLB 供下载。 */
 import type { Gaussians } from './gaussian';
 
+export interface MeshyConfig {
+  /** 自建后端地址（留空 = 同站 /api，即 sharp_server 代理） */
+  base: string;
+  /** Meshy API Key（留空 = 走代理；填了就在浏览器直连 api.meshy.ai） */
+  key: string;
+}
+
 export interface MeshyHealth {
   meshy: boolean;
   mock: boolean;
+  mode: 'proxy' | 'custom' | 'direct' | 'none';
 }
 
-export async function detectMeshy(baseUrl: string): Promise<MeshyHealth> {
+const MESHY_CFG_KEY = 'splatcard.meshy';
+
+export function loadMeshyConfig(): MeshyConfig {
   try {
-    const res = await fetch(new URL('api/meshy/health', baseUrl), { signal: AbortSignal.timeout(1800) });
-    if (!res.ok) return { meshy: false, mock: false };
-    const j = (await res.json()) as { ok?: boolean; meshy?: boolean; mock?: boolean };
-    return { meshy: !!(j.ok && j.meshy), mock: !!j.mock };
+    const j = JSON.parse(localStorage.getItem(MESHY_CFG_KEY) || '{}') as { base?: unknown; key?: unknown };
+    return { base: typeof j.base === 'string' ? j.base : '', key: typeof j.key === 'string' ? j.key : '' };
   } catch {
-    return { meshy: false, mock: false };
+    return { base: '', key: '' };
   }
+}
+
+export function saveMeshyConfig(c: MeshyConfig): void {
+  try {
+    localStorage.setItem(MESHY_CFG_KEY, JSON.stringify({ base: c.base.trim(), key: c.key.trim() }));
+  } catch {
+    /* 隐私模式等忽略 */
+  }
+}
+
+async function proxyHealth(url: URL | string, timeoutMs: number): Promise<{ meshy: boolean; mock: boolean } | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { ok?: boolean; meshy?: boolean; mock?: boolean };
+    if (!j.ok) return null;
+    return { meshy: !!(j.meshy || j.mock), mock: !!j.mock };
+  } catch {
+    return null;
+  }
+}
+
+/** 探测顺序：同站代理 → 自定义后端 → 直连 Key（仅浏览器内存配置）。 */
+export async function detectMeshy(baseUrl: string): Promise<MeshyHealth> {
+  const site = await proxyHealth(new URL('api/meshy/health', baseUrl), 1800);
+  if (site?.meshy) return { meshy: true, mock: site.mock, mode: 'proxy' };
+  const cfg = loadMeshyConfig();
+  if (cfg.base) {
+    const custom = await proxyHealth(cfg.base.replace(/\/+$/, '') + '/api/meshy/health', 2500);
+    if (custom?.meshy) return { meshy: true, mock: custom.mock, mode: 'custom' };
+  }
+  if (cfg.key) return { meshy: true, mock: false, mode: 'direct' };
+  return { meshy: false, mock: false, mode: 'none' };
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result));
+    fr.onerror = () => reject(new Error('图片读取失败'));
+    fr.readAsDataURL(blob);
+  });
+}
+
+/** 浏览器直连 Meshy openapi v2（图片 base64/URL → 任务 → 轮询 → GLB）。跨域被拦时需改用后端代理。 */
+async function runMeshyDirect(image: Blob, key: string): Promise<MeshyResult> {
+  const data = await blobToDataUrl(image);
+  const base = 'https://api.meshy.ai/openapi/v2/image-to-3d';
+  const res = await fetch(base, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image_url: data, should_texture: true, enable_pbr: false }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(`Meshy API ${res.status}：${t.slice(0, 200)}（若被跨域拦截，请改用本机后端并填后端地址）`);
+  }
+  const created = (await res.json()) as { result?: string; id?: string };
+  const tid = created.result || created.id;
+  if (!tid) throw new Error('Meshy 未返回任务 id');
+  const deadline = Date.now() + 15 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const sr = await fetch(`${base}/${tid}`, { headers: { Authorization: `Bearer ${key}` } });
+    if (!sr.ok) throw new Error(`Meshy 轮询 ${sr.status}`);
+    const st = (await sr.json()) as { status?: string; model_urls?: Record<string, string>; task_error?: { message?: string } };
+    if (st.status === 'SUCCEEDED') {
+      const urls = st.model_urls || {};
+      if (!urls.glb) throw new Error('Meshy 结果没有 GLB');
+      const gr = await fetch(urls.glb);
+      if (!gr.ok) throw new Error('下载 GLB 失败');
+      return { glb: new Uint8Array(await gr.arrayBuffer()), taskId: tid, mock: false, formats: Object.keys(urls) };
+    }
+    if (st.status === 'FAILED' || st.status === 'CANCELED') {
+      throw new Error(`Meshy 任务失败：${st.task_error?.message || st.status}`);
+    }
+  }
+  throw new Error('Meshy 生成超时（15 分钟）');
 }
 
 export interface MeshyResult {
@@ -26,8 +112,8 @@ export interface MeshyResult {
   formats: string[];
 }
 
-export async function runMeshy(image: Blob, baseUrl: string): Promise<MeshyResult> {
-  const res = await fetch(new URL('api/meshy', baseUrl), {
+async function runMeshyProxy(image: Blob, url: string): Promise<MeshyResult> {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': image.type || 'image/jpeg' },
     body: image,
@@ -39,6 +125,25 @@ export async function runMeshy(image: Blob, baseUrl: string): Promise<MeshyResul
   const j = (await res.json()) as { ok?: boolean; glb?: string; mock?: boolean; taskId?: string; formats?: string[]; error?: string };
   if (!j.ok || !j.glb) throw new Error(j.error || 'Meshy 后端没有返回 GLB（确认 server/sharp_server.py 已更新并配置 MESHY_API_KEY）');
   return { glb: b64ToBytes(j.glb), taskId: j.taskId || '', mock: !!j.mock, formats: j.formats || [] };
+}
+
+/** 依次尝试：同站代理 → 自定义后端 → 直连 Key。 */
+export async function runMeshy(image: Blob, baseUrl: string): Promise<MeshyResult> {
+  const cfg = loadMeshyConfig();
+  const siteUrl = new URL('api/meshy', baseUrl).href;
+  const targets: string[] = [siteUrl];
+  if (cfg.base) targets.push(cfg.base.replace(/\/+$/, '') + '/api/meshy');
+  let lastErr: unknown = null;
+  for (const target of targets) {
+    try {
+      return await runMeshyProxy(image, target);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (cfg.key) return runMeshyDirect(image, cfg.key);
+  if (lastErr) throw lastErr;
+  throw new Error('Meshy 后端不可用（配置后端地址或 API Key 后重试）');
 }
 
 function b64ToBytes(b64: string): Uint8Array {

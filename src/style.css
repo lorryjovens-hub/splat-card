@@ -1339,3 +1339,10 @@ details.pg > .btn { margin: 0 12px 10px; }
 @media (max-width: 900px) {
   details.pg > summary { padding: 10px 12px; }
 }
+
+
+/* v7.1 工具栏分组 */
+.toolbar { align-items: center; }
+.tb-group { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-right: 10px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, 0.08); }
+.tb-group:last-child { border-right: none; padding-right: 0; margin-right: 0; }
+@media (max-width: 900px) { .tb-group { border-right: none; padding-right: 0; margin-right: 0; } }
