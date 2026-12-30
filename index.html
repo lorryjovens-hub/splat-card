@@ -215,6 +215,12 @@
             </div>
           </div>
 
+          <div class="control" id="control-world">
+            <div class="control-head"><span>4D 世界（SeedWorld）</span><b id="world-gen-val">检测中</b></div>
+            <textarea id="world-prompt" class="comm-input comm-textarea" rows="2" placeholder="描述世界与镜头/运动，例如：镜头穿过一幅幅名画，男孩在画中奔跑"></textarea>
+            <button id="btn-world-gen" class="btn primary" type="button" disabled>生成 4D 世界</button>
+            <div class="control-note" id="world-gen-note">需后端设 SEEDWORLD_API_KEY（火山方舟 Seed-World-1.0）或 --mock 试链路；生成的世界视频会在弹窗播放</div>
+          </div>
           </details>
 
           <details class="pg" open>
@@ -417,6 +423,14 @@
       <button id="btn-stage-exit" class="btn primary stage-exit" type="button">← 退出舞台</button>
     </section>
 
+    <div class="modal" id="world-modal" hidden>
+      <div class="modal-backdrop" id="world-backdrop"></div>
+      <div class="modal-card world-modal-card" role="dialog" aria-modal="true" aria-label="4D 世界">
+        <div class="modal-head"><b>4D 世界 · SeedWorld</b><button class="modal-close" id="world-close" type="button" aria-label="关闭">✕</button></div>
+        <video id="world-video" class="world-video" controls playsinline loop muted></video>
+        <div class="control-note" id="world-modal-note"></div>
+      </div>
+    </div>
     <div class="modal" id="share-modal" hidden>
       <div class="modal-backdrop" id="share-backdrop"></div>
       <div class="modal-card share-modal-card" role="dialog" aria-modal="true" aria-label="分享卡片">

@@ -306,6 +306,64 @@ def run_seed3d(data: bytes, mock: bool) -> dict:
     return {"ok": True, "mock": False, "taskId": str(tid), "glb": base64.b64encode(glb).decode(), "formats": ["glb"]}
 
 
+
+
+WORLD_DIR = Path(os.environ.get("WORLD_DIR", str(Path(__file__).resolve().parent.parent / "data" / "world")))
+
+
+def run_seedworld(data: bytes, mock: bool) -> dict:
+    """豆包 Seed-World-1.0（火山 Ark）：文本/图像 → 4D 世界视频。--mock 只验证链路；真实调用需 SEEDWORLD_API_KEY。"""
+    try:
+        req = json.loads(data.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        req = {}
+    prompt = str(req.get("prompt") or "").strip()
+    image = req.get("image") or ""
+    if mock:
+        return {"ok": True, "mock": True, "prompt": prompt, "videoUrl": ""}
+    key = os.environ.get("SEEDWORLD_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("未配置 SEEDWORLD_API_KEY：在火山方舟开通 Doubao-Seed-World-1.0 后，export SEEDWORLD_API_KEY=...（可设 SEEDWORLD_MODEL/SEEDWORLD_API_URL）")
+    url = os.environ.get("SEEDWORLD_API_URL", "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks").strip()
+    model = os.environ.get("SEEDWORLD_MODEL", "doubao-seed-world-1.0").strip()
+    content = []
+    if prompt:
+        content.append({"type": "text", "text": prompt})
+    if isinstance(image, str) and image.startswith("data:image/"):
+        content.append({"type": "image_url", "image_url": {"url": image}})
+    body = json.dumps({"model": model, "content": content}).encode()
+    r = urllib.request.Request(url, data=body, headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(r, timeout=60) as resp:
+        created = json.loads(resp.read().decode())
+    tid = created.get("id") or created.get("task_id") or created.get("result")
+    if not tid:
+        raise RuntimeError("SeedWorld 未返回任务 id（按 Ark 文档核对返回字段与请求体）")
+    poll = url.rstrip("/") + "/" + str(tid)
+    deadline = time.time() + 900
+    video_url = ""
+    while time.time() < deadline:
+        time.sleep(5)
+        r = urllib.request.Request(poll, headers={"Authorization": "Bearer " + key})
+        with urllib.request.urlopen(r, timeout=60) as resp:
+            st = json.loads(resp.read().decode())
+        status = str(st.get("status") or st.get("state") or "").lower()
+        if status in ("succeeded", "success", "completed"):
+            content_obj = st.get("content") or st.get("output") or {}
+            if isinstance(content_obj, dict):
+                video_url = content_obj.get("video_url") or content_obj.get("url") or ""
+            video_url = video_url or st.get("video_url") or ""
+            break
+        if status in ("failed", "canceled", "cancelled"):
+            raise RuntimeError("SeedWorld 任务失败：" + str(st.get("error") or st)[:240])
+    if not video_url:
+        raise RuntimeError("SeedWorld 完成但没有视频地址（按 Ark 返回字段补解析）")
+    WORLD_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{tid}.mp4"
+    with urllib.request.urlopen(video_url, timeout=300) as resp:
+        (WORLD_DIR / name).write_bytes(resp.read())
+    return {"ok": True, "mock": False, "prompt": prompt, "videoUrl": "/api/world-files/" + name, "taskId": str(tid)}
+
+
 def start_job(engine: str, data: bytes, mock: bool) -> str:
     """统一异步任务（SQLite 持久化）：POST /api/generate?engine=... 返回 jobId，GET /api/jobs/{id} 轮询，POST /api/jobs/{id}/cancel 取消。"""
     jid = uuid.uuid4().hex[:16]
@@ -324,6 +382,8 @@ def start_job(engine: str, data: bytes, mock: bool) -> str:
                     holder["r"] = run_meshy(data, mock)
                 elif engine == "seed3d":
                     holder["r"] = run_seed3d(data, mock)
+                elif engine == "seedworld":
+                    holder["r"] = run_seedworld(data, mock)
                 else:
                     raise RuntimeError("unknown engine: " + engine)
             except Exception as exc:  # noqa: BLE001
@@ -352,7 +412,10 @@ def start_job(engine: str, data: bytes, mock: bool) -> str:
             job_set(jid, status="failed", stage="失败", error=str(e), finishedAt=time.time(), durationMs=dur)
             return
         r = holder.get("r", {})
-        result = {"kind": "glb", "glb": r["glb"], "mock": r.get("mock", False), "taskId": r.get("taskId", ""), "formats": r.get("formats", [])}
+        if engine == "seedworld":
+            result = {"kind": "world", "mock": r.get("mock", False), "videoUrl": r.get("videoUrl", ""), "prompt": r.get("prompt", "")}
+        else:
+            result = {"kind": "glb", "glb": r["glb"], "mock": r.get("mock", False), "taskId": r.get("taskId", ""), "formats": r.get("formats", [])}
         job_set(jid, status="succeeded", progress=1.0, stage="完成", result=result, finishedAt=time.time(), durationMs=dur)
 
     threading.Thread(target=run, daemon=True).start()
@@ -398,12 +461,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._json(200, {"ok": True, "sharp": True, "device": self.device, "mock": self.mock})
             return
+        if path.startswith("/api/world-files/"):
+            fn = Path(path.split("/api/world-files/", 1)[1]).name
+            fp = WORLD_DIR / fn
+            if not fp.is_file():
+                self._json(404, {"ok": False, "error": "world file not found"})
+                return
+            self._bytes(200, fp.read_bytes(), "video/mp4")
+            return
         if path == "/api/engines":
             self._json(200, {
                 "ok": True,
                 "engines": [
                     {"id": "meshy", "ready": bool(self.mock or os.environ.get("MESHY_API_KEY")), "mock": self.mock},
                     {"id": "seed3d", "ready": bool(self.mock or os.environ.get("SEED3D_API_KEY") or os.environ.get("SEED3D_CMD")), "mock": self.mock},
+                    {"id": "seedworld", "ready": bool(self.mock or os.environ.get("SEEDWORLD_API_KEY")), "mock": self.mock},
                 ],
             })
             return
@@ -485,7 +557,7 @@ class Handler(BaseHTTPRequestHandler):
                 engine = "meshy"
                 if "engine=" in self.path:
                     engine = self.path.split("engine=", 1)[1].split("&", 1)[0]
-                if engine not in ("meshy", "seed3d"):
+                if engine not in ("meshy", "seed3d", "seedworld"):
                     self._json(400, {"ok": False, "error": "unknown engine"})
                     return
                 jid = start_job(engine, data, self.mock)

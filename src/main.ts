@@ -15,7 +15,7 @@ import { createPinchFx, stageRectOf } from './pinchtake';
 import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
-import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob } from './meshy';
+import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob, detectSeedworld, runSeedworld } from './meshy';
 import { assetFileUrl, assetsBase, createAsset, getAsset } from './assets';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
@@ -82,6 +82,8 @@ let meshyMock = false;
 let meshyMode: 'proxy' | 'custom' | 'direct' | 'none' = 'none';
 let seed3dOk = false;
 let seed3dMock = false;
+let seedWorldOk = false;
+let seedWorldMock = false;
 let lastMeshGlb: Uint8Array | null = null;
 let depthScale = 0.32;
 let autoOn = !params.has('still');
@@ -1869,6 +1871,56 @@ let currentWorkId = '';
 let lastPosterBlob: Blob | null = null;
 let lastShareId = '';
 
+async function generateWorld(): Promise<void> {
+  const prompt = `${$<HTMLTextAreaElement>('world-prompt').value || lastPrompt || ''}`.trim();
+  const btn = $<HTMLButtonElement>('btn-world-gen');
+  if (!prompt) {
+    showNotice('先写一句世界/运动描述');
+    return;
+  }
+  if (!seedWorldOk) {
+    showNotice('4D 世界需要 SeedWorld 后端：启动 server/sharp_server.py 并配置 SEEDWORLD_API_KEY（或 --mock 试链路）');
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = '生成中…';
+  try {
+    showOverlay('SeedWorld 正在构建 4D 世界…', '火山方舟 Seed-World-1.0 会话');
+    const img = (await currentImageDataUrls().catch(() => null))?.image;
+    const res = await runSeedworld(prompt, img, baseUrl, (p) => {
+      if (p.status === 'running' || p.status === 'queued') {
+        const pct = Math.max(1, Math.round((p.progress || 0.1) * 100));
+        showOverlay('SeedWorld 正在构建 4D 世界…', `${p.stage || '处理中'} · ${pct}%`, pct);
+      }
+    });
+    hideOverlay();
+    if (res.mock) {
+      showNotice('4D 世界（mock）任务成功：mock 模式不返回视频（--mock 仅验证链路）');
+      return;
+    }
+    const modal = document.getElementById('world-modal');
+    const video = document.getElementById('world-video') as HTMLVideoElement | null;
+    const note = document.getElementById('world-modal-note');
+    if (video) video.src = new URL(String(res.videoUrl).replace(/^\//, ''), baseUrl).href;
+    if (note) note.textContent = `SeedWorld · ${res.prompt || prompt}`;
+    if (modal) modal.hidden = false;
+    void video?.play().catch(() => {});
+  } catch (err) {
+    hideOverlay();
+    showNotice(`4D 世界生成失败：${(err as Error).message}`);
+  } finally {
+    btn.disabled = !seedWorldOk;
+    btn.textContent = '生成 4D 世界';
+  }
+}
+
+function closeWorldModal(): void {
+  const modal = document.getElementById('world-modal');
+  const video = document.getElementById('world-video') as HTMLVideoElement | null;
+  video?.pause();
+  if (modal) modal.hidden = true;
+}
+
 async function renderWork(id: string): Promise<void> {
   closeShareModal();
   const titleEl = document.getElementById('work-title');
@@ -2350,6 +2402,17 @@ async function boot(): Promise<void> {
     });
   };
   refreshMeshy();
+  void detectSeedworld(baseUrl).then((h) => {
+    seedWorldOk = h.ready;
+    seedWorldMock = h.mock;
+    const btn = document.getElementById('btn-world-gen') as HTMLButtonElement | null;
+    if (btn) btn.disabled = !h.ready;
+    const val = document.getElementById('world-gen-val');
+    if (val) val.textContent = h.ready ? (h.mock ? '已就绪（mock）' : '已就绪') : '未配置';
+  });
+  $('btn-world-gen').addEventListener('click', () => void generateWorld());
+  $('world-close').addEventListener('click', closeWorldModal);
+  $('world-backdrop').addEventListener('click', closeWorldModal);
   void detectSeed3d(baseUrl).then((h) => {
     seed3dOk = h.ready;
     seed3dMock = h.mock;

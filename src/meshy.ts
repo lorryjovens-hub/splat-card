@@ -474,3 +474,66 @@ export async function runSeed3dJob(
   }
   throw new Error('Seed3D 生成超时');
 }
+
+
+// ---------- SeedWorld 4D 世界（豆包 Seed-World-1.0，经统一 Job 接口 /api/generate?engine=seedworld） ----------
+export interface SeedworldHealth {
+  ready: boolean;
+  mock: boolean;
+}
+
+export async function detectSeedworld(baseUrl: string): Promise<SeedworldHealth> {
+  try {
+    const r = await fetch(new URL('api/engines', baseUrl), { signal: AbortSignal.timeout(1800) });
+    if (!r.ok) return { ready: false, mock: false };
+    const j = (await r.json()) as { engines?: { id: string; ready?: boolean; mock?: boolean }[] };
+    const e = (j.engines || []).find((x) => x.id === 'seedworld');
+    return { ready: !!e?.ready, mock: !!e?.mock };
+  } catch {
+    return { ready: false, mock: false };
+  }
+}
+
+export interface WorldResult {
+  videoUrl: string;
+  mock: boolean;
+  prompt?: string;
+}
+
+export async function runSeedworld(
+  prompt: string,
+  image: string | undefined,
+  baseUrl: string,
+  onProgress?: (p: { status?: string; stage?: string; progress?: number }) => void,
+): Promise<WorldResult> {
+  const r = await fetch(new URL('api/generate?engine=seedworld', baseUrl), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, image: image || '' }),
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    throw new Error(`SeedWorld 后端 ${r.status}：${t.slice(0, 200)}`);
+  }
+  const c = (await r.json()) as { jobId?: string; error?: string };
+  if (!c.jobId) throw new Error(c.error || 'SeedWorld 未返回 jobId');
+  const deadline = Date.now() + 16 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((res) => setTimeout(res, 1500));
+    const s = await fetch(new URL(`api/jobs/${c.jobId}`, baseUrl));
+    if (!s.ok) throw new Error(`查询任务失败 ${s.status}`);
+    const j = (await s.json()) as {
+      job?: { status?: string; error?: string; stage?: string; progress?: number; result?: { videoUrl?: string; mock?: boolean; prompt?: string } };
+    };
+    const job = j.job;
+    if (!job) throw new Error('SeedWorld 任务丢失');
+    onProgress?.({ status: job.status, stage: job.stage, progress: job.progress });
+    if (job.status === 'succeeded') {
+      const res = job.result || {};
+      return { videoUrl: res.videoUrl || '', mock: !!res.mock, prompt: res.prompt };
+    }
+    if (job.status === 'canceled') throw new Error('任务已取消');
+    if (job.status === 'failed') throw new Error(job.error || 'SeedWorld 生成失败');
+  }
+  throw new Error('SeedWorld 生成超时');
+}
