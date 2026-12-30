@@ -1013,7 +1013,7 @@ async function toggleGesture(): Promise<void> {
 }
 
 // ---------- 多视图路由（#/create #/community #/me #/settings） ----------
-type ViewName = 'home' | 'create' | 'community' | 'shelf' | 'stage' | 'work' | 'me' | 'settings';
+type ViewName = 'home' | 'create' | 'community' | 'shelf' | 'library' | 'stage' | 'work' | 'me' | 'settings';
 
 function renderMe(): void {
   const body = document.getElementById('me-account-body');
@@ -1085,6 +1085,7 @@ function showView(v: ViewName): void {
   if (v === 'me') renderMe();
   if (v === 'settings') void loadJobs();
   if (v === 'work') void renderWork(currentWorkId);
+  if (v === 'library') void loadLibrary();
   if (v === 'create') void startDemoIfNeeded();
   if (v === 'home') void loadHomeFlow();
   if (v === 'settings') syncSettingsUI();
@@ -1100,6 +1101,8 @@ function router(): void {
       ? 'community'
       : h === 'shelf'
         ? 'shelf'
+        : h === 'library'
+          ? 'library'
         : h === 'stage'
           ? 'stage'
           : h === 'me'
@@ -1817,6 +1820,71 @@ async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: s
   }
 }
 
+// ---------- 资产库 ----------
+type LibKind = 'assets' | 'badges' | 'posts';
+interface LibItem { kind: LibKind; img: string; title: string; sub: string; link?: string }
+let libFilter: 'all' | LibKind = 'all';
+let libItems: LibItem[] = [];
+
+function renderLibrary(): void {
+  const grid = document.getElementById('lib-grid');
+  if (!grid) return;
+  const items = libFilter === 'all' ? libItems : libItems.filter((x) => x.kind === libFilter);
+  if (!items.length) {
+    grid.innerHTML = `<div class="lib-empty">${libFilter === 'badges' ? '还没有本机徽章：在创作页点「收成徽章」或在手势模式下双手合拢' : '暂无内容：生成卡片后点「收成徽章 / 发布分享页 / 发布到社区」会出现这里'}</div>`;
+    return;
+  }
+  grid.innerHTML = '';
+  for (const it of items) {
+    const el = document.createElement(it.link ? 'a' : 'div');
+    el.className = 'lib-card';
+    if (it.link) el.setAttribute('href', it.link);
+    const img = document.createElement('img');
+    img.src = it.img;
+    img.alt = it.title;
+    img.loading = 'lazy';
+    img.onerror = () => { img.style.display = 'none'; };
+    const cap = document.createElement('div');
+    cap.className = 'lib-cap';
+    const b = document.createElement('b');
+    b.textContent = it.title;
+    const sp = document.createElement('span');
+    sp.textContent = it.sub;
+    cap.append(b, sp);
+    el.append(img, cap);
+    grid.appendChild(el);
+  }
+}
+
+async function loadLibrary(): Promise<void> {
+  const grid = document.getElementById('lib-grid');
+  if (grid) grid.innerHTML = '<div class="lib-empty">加载中…</div>';
+  const items: LibItem[] = [];
+  try {
+    const r = await fetch(`${assetsBase()}/assets?limit=40`, { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      const j = (await r.json()) as { assets?: { id: string; title?: string; image_url: string; poster_url?: string; views?: number }[] };
+      for (const a of j.assets || []) {
+        items.push({ kind: 'assets', img: assetFileUrl(a.poster_url || a.image_url), title: a.title || '分享卡片', sub: `分享页 · 浏览 ${a.views ?? 0}`, link: `#/w/${a.id}` });
+      }
+    }
+  } catch { /* 资产服务未连接 */ }
+  for (const b of loadBadges()) {
+    items.push({ kind: 'badges', img: b.thumb || b.dataUrl, title: b.title || '徽章', sub: '本机徽章' });
+  }
+  try {
+    const base = communityBase();
+    const token = laapSession?.accessToken;
+    const posts = await listPosts(base, 'new', token);
+    for (const p of posts) {
+      if (!p.mine) continue;
+      items.push({ kind: 'posts', img: assetUrl(p.thumb_url || p.image_url, base), title: p.title || '我的发布', sub: `社区 · ♥ ${p.likes}`, link: '#/community' });
+    }
+  } catch { /* 社区未连接 */ }
+  libItems = items;
+  renderLibrary();
+}
+
 // ---------- 首页作品流 ----------
 async function loadHomeFlow(): Promise<void> {
   const wrap = document.getElementById('home-gallery');
@@ -2326,6 +2394,14 @@ async function boot(): Promise<void> {
   for (const id of ['home-stage', 'home-card-stage']) $(id).addEventListener('click', () => go('#/stage', 'stage'));
   for (const id of ['home-community', 'home-card-community']) $(id).addEventListener('click', () => go('#/community', 'community'));
   $('home-shelf').addEventListener('click', () => go('#/shelf', 'shelf'));
+  $('lib-tabs').addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest('button')?.dataset.t as 'all' | LibKind | undefined;
+    if (!t) return;
+    libFilter = t;
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#lib-tabs button')) b.classList.toggle('on', b.dataset.t === t);
+    renderLibrary();
+  });
+  $('lib-refresh').addEventListener('click', () => void loadLibrary());
   $('btn-stage-exit').addEventListener('click', () => {
     location.hash = '#/create';
     showView('create');

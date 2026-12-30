@@ -22,6 +22,7 @@
           <a href="#/create" data-nav="create" class="on"><span>✦</span> 创作</a>
           <a href="#/community" data-nav="community"><span>◉</span> 社区</a>
           <a href="#/shelf" data-nav="shelf"><span>⌘</span> 歌单</a>
+          <a href="#/library" data-nav="library"><span>▦</span> 资产库</a>
           <a href="#/stage" data-nav="stage"><span>◈</span> 舞台</a>
           <a href="#/me" data-nav="me"><span>◈</span> 我的</a>
           <a href="#/settings" data-nav="settings"><span>⚙</span> 设置</a>
@@ -312,6 +313,20 @@
               <button id="comm-comment-send" class="btn primary" type="button">发送</button>
             </div>
           </div>
+        </section>
+
+        <section class="view view-library" data-view="library" hidden>
+          <div class="comm-head">
+            <h2>资产库</h2>
+            <button id="lib-refresh" class="btn" type="button">刷新</button>
+          </div>
+          <div class="seg seg-mini" id="lib-tabs" role="group" aria-label="资产筛选" style="margin-bottom:12px">
+            <button data-t="all" class="on">全部</button>
+            <button data-t="assets">分享页</button>
+            <button data-t="badges">本机徽章</button>
+            <button data-t="posts">我的发布</button>
+          </div>
+          <div id="lib-grid" class="lib-grid"><div class="control-note">加载中…</div></div>
         </section>
 
         <section class="view view-work" data-view="work" hidden>
