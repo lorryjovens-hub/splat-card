@@ -16,7 +16,7 @@ import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
 import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob, detectSeedworld, runSeedworld } from './meshy';
-import { assetFileUrl, assetsBase, createAsset, getAsset } from './assets';
+import { assetFileUrl, assetsBase, createAsset, deleteAsset, getAsset } from './assets';
 import { MeshViewer } from './meshview';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
@@ -1261,7 +1261,22 @@ async function currentImageDataUrls(): Promise<{ image: string; thumb: string } 
 let commQuery = '';
 let commHits: Set<string> | null = null;
 
+const indexedPosts = new Set<string>();
+function autoIndexCommunityPosts(): void {
+  for (const p of communityPosts) {
+    const key = String(p.id);
+    if (indexedPosts.has(key)) continue;
+    indexedPosts.add(key);
+    void fetch('/vector-api/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: `post:${key}`, text: `${p.title} ${p.description || ''} ${p.prompt || ''}`, meta: { type: 'post', id: key, title: p.title } }),
+    }).catch(() => indexedPosts.delete(key));
+  }
+}
+
 function renderCommunityFeed(): void {
+  autoIndexCommunityPosts();
   const feed = $('comm-feed');
   feed.innerHTML = '';
   if (!communityPosts.length) {
@@ -1861,7 +1876,7 @@ async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: s
 
 // ---------- 资产库 ----------
 type LibKind = 'assets' | 'badges' | 'posts';
-interface LibItem { kind: LibKind; img: string; title: string; sub: string; link?: string }
+interface LibItem { kind: LibKind; img: string; title: string; sub: string; link?: string; id?: string; owner?: string }
 let libFilter: 'all' | LibKind = 'all';
 let libItems: LibItem[] = [];
 
@@ -1890,6 +1905,22 @@ function renderLibrary(): void {
     const sp = document.createElement('span');
     sp.textContent = it.sub;
     cap.append(b, sp);
+    const me = laapSession?.user?.id || '';
+    if (it.kind === 'assets' && it.id && (!it.owner || it.owner === me)) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'job-cancel lib-del';
+      del.textContent = '删除';
+      del.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        void deleteAsset(it.id!, me).then(() => { showNotice('已删除该分享页资产'); void loadLibrary(); }).catch((err) => showNotice((err as Error).message));
+      });
+      cap.appendChild(del);
+      el.classList.remove('lib-card');
+      el.classList.add('lib-card');
+      el.style.cursor = 'default';
+    }
     el.append(img, cap);
     grid.appendChild(el);
   }
@@ -1902,9 +1933,9 @@ async function loadLibrary(): Promise<void> {
   try {
     const r = await fetch(`${assetsBase()}/assets?limit=40`, { signal: AbortSignal.timeout(3000) });
     if (r.ok) {
-      const j = (await r.json()) as { assets?: { id: string; title?: string; image_url: string; poster_url?: string; views?: number }[] };
+      const j = (await r.json()) as { assets?: { id: string; title?: string; image_url: string; poster_url?: string; views?: number; owner?: string }[] };
       for (const a of j.assets || []) {
-        items.push({ kind: 'assets', img: assetFileUrl(a.poster_url || a.image_url), title: a.title || '分享卡片', sub: `分享页 · 浏览 ${a.views ?? 0}`, link: `#/w/${a.id}` });
+        items.push({ kind: 'assets', img: assetFileUrl(a.poster_url || a.image_url), title: a.title || '分享卡片', sub: `分享页 · 浏览 ${a.views ?? 0}`, link: `#/w/${a.id}`, id: a.id, owner: a.owner || '' });
       }
     }
   } catch { /* 资产服务未连接 */ }
@@ -2054,10 +2085,49 @@ async function renderWork(id: string): Promise<void> {
     if (poster) poster.src = src;
     if (dl) dl.href = src;
     if (status) status.textContent = a.prompt ? `提示词：${a.prompt}` : '';
+    void renderWorkSimilar(a.title || '', id);
   } catch (err) {
     if (titleEl) titleEl.textContent = '分享页打不开';
     if (status) status.textContent = (err as Error).message;
   }
+}
+
+async function renderWorkSimilar(title: string, selfId: string): Promise<void> {
+  const box = document.getElementById('work-similar');
+  if (!box) return;
+  box.innerHTML = '';
+  try {
+    const r = await fetch('/vector-api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: title, k: 8 }), signal: AbortSignal.timeout(2500) });
+    if (!r.ok) return;
+    const j = (await r.json()) as { hits?: { id: string; meta?: { type?: string; id?: string; title?: string } }[] };
+    let posts = communityPosts;
+    if (!posts.length) {
+      try { posts = await listPosts(communityBase(), 'new', laapSession?.accessToken); } catch { posts = []; }
+    }
+    const byId = new Map(posts.map((p) => [String(p.id), p]));
+    const seen = new Set<string>();
+    for (const h of j.hits || []) {
+      if (h.meta?.type !== 'post') continue;
+      const pid = String(h.meta.id || '');
+      if (!pid || pid === selfId || seen.has(pid)) continue;
+      const p = byId.get(pid);
+      if (!p) continue;
+      seen.add(pid);
+      const a = document.createElement('a');
+      a.className = 'lib-card';
+      a.href = '#/community';
+      const img = document.createElement('img');
+      img.src = assetUrl(p.thumb_url || p.image_url, communityBase());
+      img.alt = p.title || '';
+      img.loading = 'lazy';
+      const cap = document.createElement('div');
+      cap.className = 'lib-cap';
+      const b = document.createElement('b'); b.textContent = p.title || '社区作品';
+      const sp = document.createElement('span'); sp.textContent = '相似作品 · 社区';
+      cap.append(b, sp); a.append(img, cap);
+      if (box.children.length < 4) box.appendChild(a);
+    }
+  } catch { /* 向量服务不可用则隐藏 */ }
 }
 
 async function remixFromShare(): Promise<void> {
@@ -2096,6 +2166,7 @@ async function publishShare(): Promise<void> {
         ambient: ambientMode,
         music: { style: musicStyle },
       },
+      owner: laapSession?.user?.id || '',
     });
     lastShareId = rec.id;
     const link = `${location.href.split('#')[0]}#/w/${rec.id}`;

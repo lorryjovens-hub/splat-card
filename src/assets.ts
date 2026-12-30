@@ -12,6 +12,7 @@ export interface AssetRecord {
   title: string;
   prompt?: string;
   meta?: AssetMeta;
+  owner?: string;
   image_url: string;
   poster_url?: string;
   created_at?: number;
@@ -40,6 +41,7 @@ export interface NewAssetPayload {
   image: string;
   poster?: string;
   meta?: AssetMeta;
+  owner?: string;
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -77,4 +79,20 @@ export async function getAsset(id: string): Promise<AssetRecord> {
   const j = await call<{ ok?: boolean; asset?: AssetRecord; error?: string }>(`${assetsBase()}/assets/${encodeURIComponent(id)}`);
   if (!j.ok || !j.asset) throw new Error(j.error || '分享页不存在');
   return j.asset;
+}
+
+
+export async function deleteAsset(id: string, owner: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${assetsBase()}/assets/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Owner-Id': owner } });
+  } catch {
+    throw new Error('资产服务连不上');
+  }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    let msg = t.slice(0, 160);
+    try { const j = JSON.parse(t) as { error?: string }; if (j.error) msg = j.error; } catch { /* raw */ }
+    throw new Error(`删除失败 ${res.status}：${msg}`);
+  }
 }
