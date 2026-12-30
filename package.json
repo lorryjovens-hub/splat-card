@@ -16,6 +16,7 @@
     "sharp:mock": "python3 server/sharp_server.py --mock --port 8787",
     "e2e:ui": "node scripts/ui-e2e.mjs",
     "fetch-mediapipe": "node scripts/fetch-mediapipe.mjs",
+    "docker:up": "docker compose up -d --build",
     "vector": "python3 server/vector_server.py --port 8790",
     "assets": "python3 server/asset_server.py --port 8789",
     "assets:prod": "python3 server/asset_server.py --port 8789 --host 0.0.0.0",
