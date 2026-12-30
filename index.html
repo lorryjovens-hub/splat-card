@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08090d" />
+    <title>SplatCard · 单张图变 3D 高斯卡片</title>
+    <meta
+      name="description"
+      content="导入一张图片，在浏览器里生成 3D 高斯泼溅卡片：深度估计 + WebGL2 3DGS 渲染，可选 SHARP 后端输出百万级高斯。"
+    />
+    <script type="module" crossorigin src="./assets/index-B3KYmCOZ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Bq0xWSig.css">
+  </head>
+  <body>
+    <div id="app">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#/create">
+          <span class="mark"><i></i><i></i><i></i></span>
+          <span class="brand-name">Splat<b>Card</b></span>
+        </a>
+        <nav class="side-nav" aria-label="主导航">
+          <a href="#/home" data-nav="home"><span>⌂</span> 首页</a>
+          <a href="#/create" data-nav="create" class="on"><span>✦</span> 创作</a>
+          <a href="#/community" data-nav="community"><span>◉</span> 社区</a>
+          <a href="#/shelf" data-nav="shelf"><span>⌘</span> 歌单</a>
+          <a href="#/library" data-nav="library"><span>▦</span> 资产库</a>
+          <a href="#/stage" data-nav="stage"><span>◈</span> 舞台</a>
+          <a href="#/me" data-nav="me"><span>◈</span> 我的</a>
+          <a href="#/settings" data-nav="settings"><span>⚙</span> 设置</a>
+        </nav>
+        <div class="side-foot"><a href="https://laap.cn" target="_blank" rel="noreferrer">LAAP 生态<br/>laap.cn</a></div>
+      </aside>
+      <div class="main-col">
+      <header class="topbar">
+        <a class="brand" href="./">
+          <span class="mark"><i></i><i></i><i></i></span>
+          <span class="brand-name">Splat<b>Card</b></span>
+        </a>
+        <span class="tagline">单张图 · 变成 3D 高斯卡片</span>
+        <div class="top-actions">
+          <a class="laap-link" href="https://laap.cn" target="_blank" rel="noreferrer" title="LAAP 生态 · laap.cn"><span class="laap-badge">LAAP</span><span class="laap-link-text">生态项目</span></a>
+          <button id="laap-account-btn" class="laap-account" type="button" title="LAAP 账号"><span id="laap-account-dot" class="laap-dot"></span><span id="laap-account-text">登录</span></button>
+          <span class="engine-pill" id="engine-pill"><i></i><span id="engine-pill-text">浏览器深度</span></span>
+          <a class="gh" href="https://github.com/lorryjovens-hub/splat-card" target="_blank" rel="noreferrer">GitHub</a>
+        </div>
+      </header>
+
+      <main id="main">
+        <section class="view view-home" data-view="home">
+          <div class="home-hero">
+            <div class="home-kicker">LAAP 空间智能 · SplatCard</div>
+            <h1 class="home-title">一张图，<em>立起来</em>。</h1>
+            <p class="home-sub">导入图片生成可旋转的 3D 高斯卡片：AI 作画 → 3D 网格/高斯 → 配乐与歌词舞台 → 分享给朋友。</p>
+            <div class="home-cta"><button id="home-start" class="btn primary" type="button">开始创作</button><button id="home-stage" class="btn" type="button">进入舞台</button><button id="home-shelf" class="btn" type="button">逛逛歌单</button></div>
+          </div>
+          <div class="home-cards">
+            <button class="home-card" id="home-card-create" type="button"><span class="hc-ico">✦</span><b>工作室</b><span>上传或 AI 生图，生成 3D 卡片，调引擎·时间·氛围·配乐</span></button>
+            <button class="home-card" id="home-card-stage" type="button"><span class="hc-ico">◈</span><b>舞台</b><span>Mineradio 粒子与歌词舞台，实时渲染你的 3D 卡片</span></button>
+            <button class="home-card" id="home-card-community" type="button"><span class="hc-ico">◉</span><b>社区</b><span>发布作品、点赞评论、一键重播同款 3D</span></button>
+          </div>
+          <section class="home-gallery" id="home-gallery" hidden>
+            <div class="hg-head"><b>最近作品</b><span id="home-gallery-note"></span></div>
+            <div class="home-flow" id="home-flow"></div>
+          </section>
+          <div class="home-foot">SplatCard × LAAP 空间智能 · 支持导出 .PLY / .SPLAT / .GLB、分享 PNG 与短链分享页</div>
+        </section>
+
+        <section class="view view-create" data-view="create">
+        <section class="stage-col">
+          <div class="stage" id="stage">
+            <canvas id="canvas"></canvas>
+            <canvas class="stage-layer" id="ambient-canvas" aria-hidden="true"></canvas>
+            <canvas class="stage-layer" id="viz-canvas" aria-hidden="true"></canvas>
+            <canvas class="stage-layer" id="globe-canvas" aria-hidden="true"></canvas>
+            <div class="vignette"></div>
+            <div class="stage-orbit" aria-hidden="true"></div>
+            <div class="stage-spot" aria-hidden="true"></div>
+            <div class="stage-ornament" aria-hidden="true"><span class="so tl"></span><span class="so tr"></span><span class="so bl"></span><span class="so br"></span></div>
+            <div class="chip chip-title"><span class="dot"></span><span id="card-title">SplatCard</span></div>
+            <div class="chip chip-live"><span class="pulse"></span>3DGS</div>
+            <div class="stage-meta">
+              <div class="stat-line"><b id="stat-count">0</b> 个高斯 · <span id="stat-res">—</span></div>
+              <div class="hint">拖动旋转 · 滚轮/双指缩放 · 双击复位</div>
+            </div>
+            <div class="lyric-stage" id="lyric-stage" aria-hidden="true">
+              <div class="lyric-shade"></div>
+              <div class="lyric-top">
+                <div class="lyric-track" id="lyric-track">—</div>
+                <div class="lyric-meta" id="lyric-meta">本地生成配乐</div>
+              </div>
+              <div class="lyric-lines" id="lyric-lines"></div>
+              <div class="lyric-hint">歌词舞台 · 点下方「❚❚ 配乐」退出播放态</div>
+            </div>
+            <div class="music-hud" id="music-hud">
+              <button id="btn-music" class="btn primary music-play" type="button" title="本地 AI 配乐（WebAudio 实时合成，无需密钥）">▶ 配乐</button>
+              <div class="seg seg-mini" id="seg-music" role="group" aria-label="配乐风格">
+                <button data-m="calm" class="on">静谧</button>
+                <button data-m="dream">梦境</button>
+                <button data-m="epic">史诗</button>
+                <button data-m="rain">雨夜</button>
+              </div>
+              <input id="music-vol" class="music-vol" type="range" min="0" max="100" value="70" aria-label="配乐音量" />
+              <span class="music-status" id="music-status">本地生成配乐</span>
+            </div>
+            <div class="gesture-panel" id="gesture-panel" hidden>
+              <canvas id="gesture-canvas" width="320" height="240"></canvas>
+              <div class="gesture-status" id="gesture-status">正在启动摄像头…</div>
+              <div class="gesture-hint">捏照片抓颜色 → 张手展开；之后：捏合拖动、双手缩放、张开切自动旋转、张开左右划切时间、握拳复位、双手合拢成徽章</div>
+              <button class="pinch-replay" id="btn-replay-pinch" type="button">重播：照片 → 3D</button>
+            </div>
+            <div class="pinch-photo" id="pinch-photo" hidden>
+              <img id="pinch-photo-img" alt="当前照片" />
+              <div class="pinch-photo-tip" id="pinch-photo-tip">捏一下照片，把颜色捏起来</div>
+              <button class="btn pinch-skip" id="pinch-skip" type="button">跳过 · 直接看 3D</button>
+            </div>
+            <canvas class="pinch-fx" id="pinch-fx" aria-hidden="true"></canvas>
+            <video id="gesture-video" class="gesture-video" playsinline muted></video>
+            <div class="overlay" id="overlay" hidden>
+              <div class="spinner"></div>
+              <div class="overlay-title" id="overlay-title">准备中…</div>
+              <div class="overlay-sub" id="overlay-sub"></div>
+              <div class="bar" id="overlay-bar"><i id="overlay-fill"></i></div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <span class="tb-group">
+              <button id="btn-upload" class="btn primary">更换图片</button>
+              <button id="btn-sample" class="btn">示例</button>
+            </span>
+            <span class="tb-group">
+              <button id="btn-auto" class="btn toggle on" aria-pressed="true">自动旋转</button>
+              <button id="btn-reset" class="btn">重置视角</button>
+            </span>
+            <span class="tb-group">
+              <button id="btn-ply" class="btn">导出 .PLY</button>
+              <button id="btn-splat" class="btn">导出 .SPLAT</button>
+              <button id="btn-png" class="btn">保存 PNG</button>
+              <button id="btn-clip" class="btn" title="录制 4 秒循环短片（WebM，含环境粒子与雪景球）">导出短片</button>
+              <button id="btn-share" class="btn" title="生成可发布的 3D 卡片分享图">分享卡片</button>
+            </span>
+            <span class="tb-group">
+              <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
+              <button id="btn-ar" class="btn vr" hidden title="把卡片放到真实桌面（WebXR AR）">AR 放桌面</button>
+              <button id="btn-gesture" class="btn gesture" title="用摄像头隔空手势操作（MediaPipe 手部识别）">隔空手势</button>
+            </span>
+          </div>
+        </section>
+
+        <aside class="panel">
+          <details class="pg" open>
+            <summary>素材与 AI 作画</summary>
+          <div class="control control-ai">
+            <div class="control-head"><span>AI 作画 → 3D</span><b id="ig-mode">Pollinations 免费</b></div>
+            <textarea id="ai-prompt" class="comm-input comm-textarea" rows="2" placeholder="描述你想要的画面，例如：暮色山谷里的玻璃小屋，萤火，电影感"></textarea>
+            <div class="seg" id="seg-aspect">
+              <button data-a="4:3" class="on">4:3</button>
+              <button data-a="1:1">1:1</button>
+              <button data-a="3:4">3:4</button>
+            </div>
+            <button id="btn-ai-gen" class="btn primary" type="button">AI 生成并变 3D</button>
+            <div class="control-note" id="ai-status">免费通道无需密钥；也可在「设置」里配自己的 OpenAI 兼容接口</div>
+          </div>
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept="image/*" hidden />
+            <div class="dz-icon">＋</div>
+            <div class="dz-main">拖入 / 点击选择图片</div>
+            <div class="dz-sub">或直接 Ctrl/⌘+V 粘贴，支持 JPG · PNG · WebP</div>
+          </label>
+          <div class="showcase-strip" id="showcase-strip" aria-label="橱窗预设"></div>
+          </details>
+
+          <details class="pg" open>
+            <summary>3D 生成（引擎）</summary>
+
+          <div class="stats">
+            <div class="stat"><span>高斯数量</span><b id="info-count">—</b></div>
+            <div class="stat"><span>工作分辨率</span><b id="info-res">—</b></div>
+            <div class="stat"><span>引擎</span><b id="info-engine">—</b></div>
+            <div class="stat"><span>总耗时</span><b id="info-time">—</b></div>
+            <div class="stat"><span>渲染帧率</span><b id="info-fps">—</b></div>
+            <div class="stat"><span>深度模型</span><b id="info-model">Depth Anything V2 S</b></div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>立体感</span><b id="depth-val">0.32</b></div>
+            <input type="range" id="range-depth" min="0.08" max="0.6" step="0.01" value="0.32" />
+            <div class="control-note">越大景深越夸张，越有“出框”感</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>画质</span></div>
+            <div class="seg" id="seg-quality">
+              <button data-q="fast">快速</button>
+              <button data-q="standard">标准</button>
+              <button data-q="fine">精细</button>
+            </div>
+            <div class="control-note">快速 ≈ 5 万高斯 · 标准 ≈ 11 万 · 精细 ≈ 20 万</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>生成方式</span></div>
+            <div class="seg seg-mode" id="seg-mode">
+              <button data-m="card" class="on">高斯卡片</button>
+              <button data-m="model">生成模型</button>
+              <button data-m="world">生成世界</button>
+            </div>
+            <div class="control-head" style="margin-top:10px"><span>引擎</span></div>
+            <div class="seg" id="seg-engine">
+              <button data-e="browser" class="on">浏览器深度</button>
+              <button data-e="sharp" disabled title="启动 server/sharp_server.py 后可用">SHARP 后端</button>
+              <button data-e="world" disabled title="启动世界模型后端（WORLD_CMD 或 --mock）后可用">世界模型</button>
+              <button data-e="meshy" disabled title="配置 MESHY_API_KEY 并启动 server/sharp_server.py 后可用">Meshy 网格</button>
+              <button data-e="seed3d" disabled title="配置 SEED3D_API_KEY / SEED3D_CMD 并启动后端后可用（字节 Seed3D 1.0）">Seed3D 网格</button>
+            </div>
+            <button id="btn-glb" class="btn" type="button" hidden>下载网格 GLB</button>
+            <button id="btn-mesh-view" class="btn" type="button" hidden>查看真模型</button>
+            <div class="control-note" id="engine-note">
+              浏览器深度：本地运行深度估计 + 3DGS，手机也能用。SHARP 后端：PC/GPU 上跑苹果 SHARP，单图前馈出百万级高斯。
+            </div>
+          </div>
+
+          <div class="control" id="control-world">
+            <div class="control-head"><span>4D 世界（SeedWorld）</span><b id="world-gen-val">检测中</b></div>
+            <textarea id="world-prompt" class="comm-input comm-textarea" rows="2" placeholder="描述世界与镜头/运动，例如：镜头穿过一幅幅名画，男孩在画中奔跑"></textarea>
+            <button id="btn-world-gen" class="btn primary" type="button" disabled>生成 4D 世界</button>
+            <div class="control-note" id="world-gen-note">需后端设 SEEDWORLD_API_KEY（火山方舟 Seed-World-1.0）或 --mock 试链路；生成的世界视频会在弹窗播放</div>
+          </div>
+          </details>
+
+          <details class="pg" open>
+            <summary>视觉与氛围</summary>
+
+          <div class="control">
+            <div class="control-head"><span>时间</span><b id="time-val">午</b></div>
+            <div class="seg" id="seg-time">
+              <button data-t="dawn">晨</button>
+              <button data-t="noon" class="on">午</button>
+              <button data-t="night">夜</button>
+            </div>
+            <div class="control-note">一图三时：晨光 / 日光 / 夜色（张开手掌左右快划也能切换）</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>氛围粒子</span><b id="ambient-val">关</b></div>
+            <div class="seg" id="seg-ambient">
+              <button data-a="off" class="on">关</button>
+              <button data-a="firefly">萤火</button>
+              <button data-a="dust">尘埃</button>
+              <button data-a="snow">雪花</button>
+              <button data-a="petal">樱瓣</button>
+              <button data-a="star">星屑</button>
+            </div>
+            <div class="control-note">活卡片：微粒子随视角视差飘动；导出短片会一起录进去</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>记忆雪景球</span><b id="globe-val">关</b></div>
+            <div class="seg" id="seg-globe">
+              <button data-g="off" class="on">关</button>
+              <button data-g="on">开</button>
+            </div>
+            <button id="btn-shake" class="btn" type="button" hidden>摇一摇</button>
+            <div class="control-note">卡片装进玻璃球、球里落雪；摇一摇雪花与星尘炸开后落下</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>记忆徽章</span><b id="badge-count">0 枚</b></div>
+            <div class="row-btns">
+              <button id="btn-badge" class="btn" type="button">收成徽章</button>
+              <button id="btn-badges" class="btn" type="button">收藏册</button>
+            </div>
+            <div class="control-note">双手张开向中间合拢也能收成徽章；存在本机，点收藏册可重播</div>
+          </div>
+
+          <div class="control">
+            <div class="control-head"><span>生成特效</span><b id="fx-val">开</b></div>
+            <button id="btn-fx" class="btn toggle on" aria-pressed="true" type="button">粒子聚合消散 · 开</button>
+            <div class="control-note">生成成功时洒一场粒子：从四周聚拢成画（取照片的颜色），停一瞬再化作星尘消散；关掉则直接显示卡片</div>
+          </div>
+
+          </details>
+
+          <div class="notice" id="notice" hidden></div>
+        </aside>
+        </section>
+
+        <section class="view view-comm" data-view="community" hidden>
+          <div class="comm-head">
+            <h2>社区</h2>
+            <div class="seg" id="seg-comm-sort"><button data-s="new" class="on">最新</button><button data-s="hot">最热</button></div>
+            <input id="comm-search" class="comm-input" placeholder="搜索作品（标题/描述/提示词）" style="max-width:210px;margin:0 8px" />
+            <button id="btn-comm-index" class="btn" type="button" title="把当前加载的作品写入 AI 向量库（需要 vector_server 或 nginx 代理）">建索引</button>
+            <button id="btn-comm-refresh" class="btn" type="button">刷新</button>
+          </div>
+          <div class="comm-status" id="comm-status">加载中…</div>
+          <div class="comm-layout">
+            <div class="comm-feed" id="comm-feed"></div>
+            <aside class="comm-side">
+              <div class="card-box">
+                <div class="control-head"><span>发布作品</span></div>
+                <div class="control-note" id="comm-publish-note">用创作页的当前卡片发布到社区（需 LAAP 登录）</div>
+                <input id="comm-title" class="comm-input" placeholder="作品标题" maxlength="60" />
+                <textarea id="comm-desc" class="comm-input comm-textarea" placeholder="一句话介绍（可选）" maxlength="200"></textarea>
+                <button id="btn-comm-publish" class="btn primary" type="button">发布当前卡片</button>
+              </div>
+              <div class="card-box">
+                <div class="control-head"><span>社区后端</span></div>
+                <div class="control-note" id="comm-backend-note">—</div>
+              </div>
+            </aside>
+          </div>
+          <div class="comm-detail" id="comm-detail" hidden>
+            <div><button id="comm-detail-close" class="btn" type="button">关闭</button></div>
+            <div class="comm-detail-body" id="comm-detail-body"></div>
+            <div class="comm-comments" id="comm-comments"></div>
+            <div class="comm-comment-form">
+              <input id="comm-comment-input" class="comm-input" placeholder="说点什么…" maxlength="300" />
+              <button id="comm-comment-send" class="btn primary" type="button">发送</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="view view-library" data-view="library" hidden>
+          <div class="comm-head">
+            <h2>资产库</h2>
+            <button id="lib-refresh" class="btn" type="button">刷新</button>
+          </div>
+          <div class="seg seg-mini" id="lib-tabs" role="group" aria-label="资产筛选" style="margin-bottom:12px">
+            <button data-t="all" class="on">全部</button>
+            <button data-t="assets">分享页</button>
+            <button data-t="badges">本机徽章</button>
+            <button data-t="posts">我的发布</button>
+          </div>
+          <div id="lib-grid" class="lib-grid"><div class="control-note">加载中…</div></div>
+        </section>
+
+        <section class="view view-work" data-view="work" hidden>
+          <div class="work-head"><button id="work-back" class="btn" type="button">← 返回创作页</button></div>
+          <div class="work-card">
+            <div class="work-poster-wrap"><img id="work-poster" alt="分享卡片" /></div>
+            <div class="work-info">
+              <h2 id="work-title">加载中…</h2>
+              <div class="work-meta" id="work-meta"></div>
+              <div class="row-btns"><button id="work-remix" class="btn primary" type="button">用这张图做同款 3D</button><a id="work-download" class="btn" download>下载分享图</a></div>
+              <div class="control-note" id="work-status"></div>
+              <div id="work-similar" class="lib-grid" style="margin-top:12px"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view view-shelf" data-view="shelf" hidden>
+          <div class="comm-head">
+            <h2>歌单架</h2>
+            <button id="btn-shelf-refresh" class="btn" type="button">刷新歌单</button>
+          </div>
+          <div class="shelf-stage" id="shelf-stage">
+            <div class="shelf-3d" id="shelf-3d"></div>
+          </div>
+          <div class="shelf-info">
+            <div class="shelf-title" id="shelf-title">—</div>
+            <div class="shelf-sub" id="shelf-sub">拖动旋转 · 点中心卡片播放 · 双击也可</div>
+            <div class="row-btns" style="justify-content:center;min-width:260px">
+              <button id="btn-shelf-play" class="btn primary" type="button">▶ 播放 &amp; 歌词舞台</button>
+              <button id="btn-shelf-open" class="btn" type="button">载入到创作页</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="view view-me" data-view="me" hidden>
+          <div class="me-grid">
+            <div class="card-box">
+              <div class="control-head"><span>LAAP 账号</span></div>
+              <div class="control-note" id="me-account-body">未登录</div>
+              <button id="me-login-btn" class="btn primary" type="button">登录 LAAP</button>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>本机徽章</span><b id="me-badges-count">0 枚</b></div>
+              <div class="badge-grid" id="me-badges-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view view-settings" data-view="settings" hidden>
+          <div class="settings-grid">
+            <div class="card-box">
+              <div class="control-head"><span>AI 生图画师</span><b id="ig-val">Pollinations 免费</b></div>
+              <div class="seg" id="seg-ig-provider">
+                <button data-p="pollinations" class="on">Pollinations 免费</button>
+                <button data-p="openai">OpenAI 兼容接口</button>
+              </div>
+              <input id="ig-endpoint" class="comm-input" placeholder="接口地址，如 https://api.siliconflow.cn/v1" />
+              <input id="ig-model" class="comm-input" placeholder="模型，如 black-forest-labs/FLUX.1-schnell" />
+              <input id="ig-key" class="comm-input" type="password" placeholder="API Key（只存本机浏览器）" />
+              <div class="control-note">免费通道免密钥（每 IP 约 45 秒 1 张，sana 模型）；自定义接口走 OpenAI 兼容 /images/generations。</div>
+              <button id="ig-save" class="btn" type="button">保存生图设置</button>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>世界模型 / 强 3D 后端</span><b id="world-val">未检测</b></div>
+              <div class="control-note" id="world-note">—</div>
+              <button id="world-check" class="btn" type="button">重新检测</button>
+              <div class="control-note">路线：① 本机/GPU 跑 apple/ml-sharp 或开源的 HunyuanWorld-Mirror（输出 3DGS .ply）→ 启动 sharp_server.py 并设 WORLD_CMD；② World Labs Marble/Atlas API（闭源，需 Key，Marble 将于 2027-01-08 停止）。</div>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>Meshy 图生 3D</span><b id="meshy-val">未检测</b></div>
+              <input id="meshy-base" class="comm-input" placeholder="后端地址（留空=同站 /api），如 http://127.0.0.1:8787/" />
+              <input id="meshy-key" class="comm-input" type="password" placeholder="Meshy API Key（可选：浏览器直连 api.meshy.ai）" />
+              <div class="control-note" id="meshy-note">方式一：本机跑 sharp_server.py 并设 MESHY_API_KEY，填后端地址；方式二：直接填 Meshy API Key（直连，若被跨域拦截请改用后端）。</div>
+              <div class="control-note" id="seed3d-val">Seed3D：未检测（后端设 SEED3D_API_KEY / SEED3D_CMD）</div>
+              <button id="meshy-save" class="btn" type="button">保存 Meshy 设置</button>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>生成任务（Job）</span><b id="jobs-val">—</b></div>
+              <div id="jobs-list" class="control-note">启动后端后可见最近任务</div>
+              <button id="jobs-refresh" class="btn" type="button">刷新任务</button>
+            </div>
+            <div class="card-box">
+              <div class="control-head"><span>社区后端</span><b id="comm-cfg-val">默认</b></div>
+              <input id="comm-base" class="comm-input" placeholder="/community-api 或 http://host:8788/community-api" />
+              <button id="comm-save" class="btn" type="button">保存社区地址</button>
+              <div class="control-note">本地启动：python3 server/community_server.py --port 8788 --mock-auth（联调）；正式：去掉 --mock-auth，会向 laap.cn 校验 token。</div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <span>LAAP 生态项目 · <a href="https://laap.cn" target="_blank" rel="noreferrer">laap.cn</a> · 浏览器内完成 · 图片不上传</span>
+        <span class="foot-right">Depth Anything V2 · WebGL2 3DGS · WebXR · 可选后端 apple/ml-sharp</span>
+      </footer>
+      <nav class="bottomnav" aria-label="底部导航">
+        <a href="#/create" data-nav="create" class="on"><span>✦</span>创作</a>
+        <a href="#/community" data-nav="community"><span>◉</span>社区</a>
+        <a href="#/shelf" data-nav="shelf"><span>⌘</span>歌单</a>
+        <a href="#/stage" data-nav="stage"><span>◈</span>舞台</a>
+        <a href="#/me" data-nav="me"><span>◈</span>我的</a>
+        <a href="#/settings" data-nav="settings"><span>⚙</span>设置</a>
+      </nav>
+      </div>
+    </div>
+
+    <section class="view stage-overlay" data-view="stage" hidden>
+      <iframe id="stage-frame" class="stage-frame" title="Mineradio 舞台（SplatCard 集成）" data-src="./mineradio/index.html?sc=1"></iframe>
+      <div class="stage-loading" id="stage-loading"><div class="stage-loading-card"><div class="spinner"></div><div>正在载入 Mineradio 舞台…<br/><span>首次要加载它的几十个脚本与资源，稍等几秒</span></div></div></div>
+      <button id="btn-stage-exit" class="btn primary stage-exit" type="button">← 退出舞台</button>
+    </section>
+
+    <div class="modal" id="mesh-modal" hidden>
+      <div class="modal-backdrop" id="mesh-backdrop"></div>
+      <div class="modal-card mesh-modal-card" role="dialog" aria-modal="true" aria-label="真模型查看器">
+        <div class="modal-head"><b>3D 网格模型 · GLB 直出</b><button class="modal-close" id="mesh-close" type="button" aria-label="关闭">✕</button></div>
+        <canvas id="mesh-canvas" class="mesh-canvas"></canvas>
+        <div class="control-note" id="mesh-note">拖拽旋转 · 滚轮缩放</div>
+      </div>
+    </div>
+    <div class="modal" id="world-modal" hidden>
+      <div class="modal-backdrop" id="world-backdrop"></div>
+      <div class="modal-card world-modal-card" role="dialog" aria-modal="true" aria-label="4D 世界">
+        <div class="modal-head"><b>4D 世界 · SeedWorld</b><button class="modal-close" id="world-close" type="button" aria-label="关闭">✕</button></div>
+        <video id="world-video" class="world-video" controls playsinline loop muted></video>
+        <div class="control-note" id="world-modal-note"></div>
+      </div>
+    </div>
+    <div class="modal" id="share-modal" hidden>
+      <div class="modal-backdrop" id="share-backdrop"></div>
+      <div class="modal-card share-modal-card" role="dialog" aria-modal="true" aria-label="分享卡片">
+        <div class="modal-head"><b>分享卡片</b><button class="modal-close" id="share-close" type="button" aria-label="关闭">✕</button></div>
+        <div class="share-preview-wrap"><img id="share-preview" alt="分享卡片预览" /></div>
+        <div class="row-btns"><button id="share-download" class="btn primary" type="button">下载分享图 PNG</button><button id="share-publish" class="btn" type="button">发布分享页</button><button id="share-copy" class="btn" type="button">复制分享文案</button></div>
+        <div class="control-note" id="share-link-note" hidden></div>
+        <div class="control-note" id="share-status">把当前 3D 卡片配成一张可发布的分享图</div>
+      </div>
+    </div>
+    <div class="modal" id="badges-modal" hidden>
+      <div class="modal-backdrop" id="badges-backdrop"></div>
+      <div class="modal-card badges-card" role="dialog" aria-modal="true" aria-label="记忆徽章收藏册">
+        <button class="modal-close" id="badges-close" type="button" aria-label="关闭">×</button>
+        <div class="modal-title">记忆徽章</div>
+        <div class="modal-sub">每一枚都是一次"照片 → 3D 瞬间"。点击即可重播；存在这台设备上。</div>
+        <div class="badge-grid" id="badges-grid"></div>
+      </div>
+    </div>
+
+    <div class="modal" id="laap-modal" hidden>
+      <div class="modal-backdrop" id="laap-backdrop"></div>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="laap-modal-title">
+        <button class="modal-close" id="laap-close" type="button" aria-label="关闭">×</button>
+        <div class="modal-brand"><span class="mark"><i></i><i></i><i></i></span><span>LAAP 账号</span></div>
+        <div class="modal-title" id="laap-modal-title">登录 LAAP</div>
+        <div class="modal-sub" id="laap-modal-sub">使用 laap.cn 统一身份登录，登录后显示你的 LAAPer 身份</div>
+        <form id="laap-form" class="modal-form">
+          <label for="laap-id">用户名或邮箱</label>
+          <input id="laap-id" name="username" autocomplete="username" required />
+          <label for="laap-pass">密码</label>
+          <input id="laap-pass" type="password" autocomplete="current-password" required />
+          <div class="modal-error" id="laap-error" hidden></div>
+          <button type="submit" id="laap-submit" class="btn primary modal-submit">登录</button>
+        </form>
+        <div class="modal-account" id="laap-account" hidden>
+          <div class="acct-name" id="laap-acct-name">—</div>
+          <div class="acct-id" id="laap-acct-id"></div>
+          <div class="acct-rows" id="laap-acct-rows"></div>
+          <div class="acct-actions">
+            <a class="btn" id="laap-acct-home" href="https://app.laap.cn/" target="_blank" rel="noreferrer">LAAP 社区</a>
+            <button class="btn" id="laap-logout" type="button">退出登录</button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <span>还没有账号？</span><a href="https://app.laap.cn/login" target="_blank" rel="noreferrer">去 LAAP 社区注册</a>
+          <span>·</span><a href="https://laap.cn" target="_blank" rel="noreferrer">laap.cn</a>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

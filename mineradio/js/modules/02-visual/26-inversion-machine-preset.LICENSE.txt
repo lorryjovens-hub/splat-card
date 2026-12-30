@@ -1,0 +1,90 @@
+Visual preset 21「反转机器」(INVERSION MACHINE) — reference port, licence UNVERIFIED
+===============================================================================
+
+POSTURE
+-------
+This build contains a port of a Shadertoy shader. Nothing containing this preset may be
+distributed until the author confirms the terms.
+
+REFERENCE
+---------
+Shadertoy view "4dsGD7" — https://www.shadertoy.com/view/4dsGD7
+Title "The Inversion Machine" by Kali. The source was supplied by the requester as a single Image
+pass. The page did not expose a licence header we could read. The fragment is ported as written
+into INVERSION_SOURCE_FS (GLSL3): the inversion distance field `de` (the `p / dot(p,p) * scale`
+inversion, the three tube distances plus the cubic tube), the orthogonal normal probe `normal`,
+the diffuse + 20th-power specular `light`, the 60-step raymarch with its static accumulation and
+the per-frame random tear/noise terms.
+
+The background adds a second reference:
+Shadertoy view "XlsGRs" — https://www.shadertoy.com/view/XlsGRs
+Title "Volumetric cloud tunnel, a single light source, lightning and raindrops" by srtuss, 2015.
+The source was supplied by the requester. The page did not expose a licence header we could read.
+The fragment is ported as written into INVERSION_CLOUD_FS (GLSL3): the cylindrical slab march
+(`raycylh`), the volumetric `density` / `fbm`, the `fbmHQ` sky, the raindrop `drop` pass, the
+lightning `arcc` arcs and the final warm grade.
+
+Constants kept from the reference: the tube width .22, the inversion scale 4, the detail
+threshold .002, the light direction -(.2,.5,1), the camera at (0,.1,-1.2), the 60-step march, the
+distance-fog term, the `rac > .7` horizontal tear, the 3-second opening white flash, and the
+final `pow(col,1.25)`.
+
+CHANGES FROM THE SUPPLIED FRAGMENT
+----------------------------------
+- The pass compiles as GLSL3, so the output is `out vec4 outColor` and the supplied `mainImage`
+  is called from a `main()`; the environment uniforms (`iResolution`, `iTime`, `iFrame`) are
+  supplied by the host.
+- The reference's four constants became uniforms and knobs: `uSteps` (default 60), `uWidth`
+  (default .22), `uScale` (default 4) and `uDetail` (default .002). The reference functions use
+  them in the same places, so at the defaults the field is the reference field.
+- The reference ends with `clamp(60. - iTime, 0., 1.)`, a 60-second demo fade-out. A music preset
+  must not go black after a minute, so that factor is removed; `uExposure` (default 1) is the only
+  output multiplier. This is the one place the picture intentionally differs after 60 seconds.
+- `iTime` is the song clock (audio.currentTime while it is available, a wall clock before
+  playback), scaled by the speed knob. Pausing the song freezes the machine; the reference's
+  own frame-random terms continue only while time advances.
+- The light colour is not the reference's neutral white: it follows the lyric palette's primary
+  colour (the same `effectiveLyricPalette` source the stage text uses, refreshed when the song
+  changes). The colour multiplies the 20th-power specular highlight, the three accumulated glow
+  terms (including the `pow(...,30.)*50` central flash) and the opening 3-second flash. The
+  new knobs are theme strength (0% restores the reference's white light), specular gain, and
+  glow gain; their defaults (100%, 100%, 100%) keep the reference's coefficients but tint them
+  with the song colour.
+- The reference is opaque to Shadertoy; our fragment forces alpha 1 so a full-screen pass cannot
+  punch a translucent hole in the app's canvas.
+- Shape controls are original additions and default to the reference: `squareness` morphs the
+  circular tube cross-section into a box (with a rounded-box SDF), `corner` sets the box radius,
+  `surfaceNoise` modulates the tube radius with 3D value noise, `noiseFreq` sets its scale, and
+  `carve` subtracts a noise threshold volume from the union. All four noise/carve branches are
+  bypassed at 0 (the default), so the reference field is unchanged; when active, the march step is
+  shortened because the noise is not an exact signed distance.
+- Beat shake and the end snow are original additions. The reference's `p.x += sin(iTime*40)*.007`
+  mechanical field jitter is gated by a live `beatOnsetFlag` envelope (`beatShake`,
+  `shakeDecay`); on top of it a 24 Hz sample-and-hold random offset and roll gives a stepped,
+  mechanical camera shake, and a smooth multi-sine handheld layer (`handheld`) is added. No
+  pre-analysed beat map is used. The last `snowLead` seconds of a track ramp `uSnow` into the same
+  noise pattern as the opening 3-second flash (`endSnow`), so the next track's opening snow
+  continues the transition.
+- The cloud background is a second full-screen pass rendered into a half-resolution target
+  (`cloudScale`, default 50%). The foreground samples that target where its ray misses; the last
+  35% mix is `cloudMix`. The cloud body uses a generated 256x256 `iChannel0` noise texture. The
+  cloud pass repeats the foreground's 24 Hz mechanical/handheld shake and the same view roll
+  (`viewRot`) before building its ray, so the tunnel and its lightning stay aligned while the
+  inversion camera turns. `cloudMix` 0 returns the original radial background.
+- The cloud body takes the same lyric palette colour and theme strength as the foreground (sky,
+  cloud body and lightning arcs), is dimmed by `cloudDim` (default 70%), and keeps the far centre
+  bright while the near screen edges fall to 25%. `uLightning` carries the live beat envelope:
+  a beat forces the arcs on, boosts `arclight`, and adds a short flash at the far centre
+  (`lightning` knob, default 100%).
+- The official default stage lyrics are not suppressed: after the full-screen inversion pass the
+  app's stage lyric group is rendered with the main camera over the field, so the console's lyric
+  text, translation and animation keep working. The app's particle/background layers are
+  suppressed because the reference composition is the whole picture.
+
+LICENCE STATUS
+--------------
+UNVERIFIED for both references. Shadertoy's default licence is CC BY-NC-SA 3.0 (non-commercial,
+share-alike), which is not compatible with this repository's GPL-3.0-only distribution. Neither
+page carried a licence header we could read, so the authors and terms are unknown. Do not publish
+a build containing this preset (or a screenshot of it) until the terms are confirmed and this file,
+NOTICE.md and docs/THIRD_PARTY_PORTS.md are updated.
