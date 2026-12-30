@@ -84,6 +84,7 @@ let seed3dOk = false;
 let seed3dMock = false;
 let seedWorldOk = false;
 let seedWorldMock = false;
+let worldModeHint = false;
 let lastMeshGlb: Uint8Array | null = null;
 let depthScale = 0.32;
 let autoOn = !params.has('still');
@@ -187,12 +188,23 @@ function updateEngineUI(): void {
         next = 'browser';
       }
     } else if (m === 'world') {
+      worldModeHint = true;
+      if (seedWorldOk) {
+        next = 'world';
+        updateEngineUI();
+        const card = document.getElementById('control-world');
+        card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        ($<HTMLTextAreaElement>('world-prompt')).focus();
+        showNotice('已切到「生成世界」= SeedWorld 4D：写一句描述后点「生成 4D 世界」（生成的是 4D 视频，不是高斯卡片）');
+        return;
+      }
       if (worldOk) next = 'world';
       else {
-        showNotice('生成世界需要世界模型后端（HARPY 世界模型 / SeedWorld）：启动 server/sharp_server.py 并配置后可用，当前先用高斯卡片。');
+        showNotice('生成世界需要 SeedWorld（火山方舟 SEEDWORLD_API_KEY）或旧世界模型后端：启动 server/sharp_server.py 并配置后可用（--mock 可试链路）。');
         next = 'browser';
       }
     }
+    if (m === 'card' || m === 'model') worldModeHint = false;
     if (next === engine) { updateEngineUI(); return; }
     engine = next;
     updateEngineUI();
@@ -204,7 +216,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button
     b.classList.toggle('on', b.dataset.e === engine);
   }
   $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : engine === 'meshy' ? 'Meshy 网格' : engine === 'seed3d' ? 'Seed3D 网格' : '浏览器深度';
-  const mode = engine === 'world' ? 'world' : engine === 'seed3d' || engine === 'meshy' ? 'model' : 'card';
+  const mode = worldModeHint || engine === 'world' ? 'world' : engine === 'seed3d' || engine === 'meshy' ? 'model' : 'card';
   for (const mb of document.querySelectorAll<HTMLButtonElement>('#seg-mode button')) mb.classList.toggle('on', mb.dataset.m === mode);
 }
 
