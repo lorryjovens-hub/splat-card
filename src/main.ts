@@ -16,6 +16,7 @@ import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
 import { detectMeshy, runMeshy, meshToGaussians, loadMeshyConfig, saveMeshyConfig, detectSeed3d, runSeed3dJob } from './meshy';
+import { assetFileUrl, createAsset, getAsset } from './assets';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
   listComments, listPosts, setCommunityBase, toggleLike,
@@ -981,7 +982,7 @@ async function toggleGesture(): Promise<void> {
 }
 
 // ---------- 多视图路由（#/create #/community #/me #/settings） ----------
-type ViewName = 'create' | 'community' | 'shelf' | 'stage' | 'me' | 'settings';
+type ViewName = 'create' | 'community' | 'shelf' | 'stage' | 'work' | 'me' | 'settings';
 
 function renderMe(): void {
   const body = document.getElementById('me-account-body');
@@ -1046,13 +1047,27 @@ function showView(v: ViewName): void {
   if (v === 'shelf') void renderShelf();
   if (v === 'me') renderMe();
   if (v === 'settings') void loadJobs();
+  if (v === 'work') void renderWork(currentWorkId);
   if (v === 'settings') syncSettingsUI();
 }
 
 function router(): void {
   const h = location.hash.replace(/^#\/?/, '');
-  const v: ViewName =
-    h === 'community' ? 'community' : h === 'shelf' ? 'shelf' : h === 'stage' ? 'stage' : h === 'me' ? 'me' : h === 'settings' ? 'settings' : 'create';
+  const isWork = h.startsWith('w/');
+  currentWorkId = isWork ? h.slice(2).split('/')[0] : '';
+  const v: ViewName = isWork
+    ? 'work'
+    : h === 'community'
+      ? 'community'
+      : h === 'shelf'
+        ? 'shelf'
+        : h === 'stage'
+          ? 'stage'
+          : h === 'me'
+            ? 'me'
+            : h === 'settings'
+              ? 'settings'
+              : 'create';
   showView(v);
 }
 
@@ -1761,6 +1776,92 @@ async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: s
   }
 }
 
+// ---------- 分享页 /w/:id ----------
+let currentWorkId = '';
+let lastPosterBlob: Blob | null = null;
+let lastShareId = '';
+
+async function renderWork(id: string): Promise<void> {
+  closeShareModal();
+  const titleEl = document.getElementById('work-title');
+  const metaEl = document.getElementById('work-meta');
+  const poster = document.getElementById('work-poster') as HTMLImageElement | null;
+  const status = document.getElementById('work-status');
+  const dl = document.getElementById('work-download') as HTMLAnchorElement | null;
+  if (!id) {
+    if (titleEl) titleEl.textContent = '分享页不存在';
+    return;
+  }
+  if (status) status.textContent = '加载中…';
+  try {
+    const a = await getAsset(id);
+    if (titleEl) titleEl.textContent = a.title || 'SplatCard 3D 卡片';
+    const m = a.meta || {};
+    const bits: string[] = [];
+    if (m.engine) bits.push(String(m.engine));
+    if (m.count) bits.push(`${fmtCount(m.count)} 高斯`);
+    if (m.timeOfDay) bits.push(TIME_LABELS[m.timeOfDay as TimeOfDay] || String(m.timeOfDay));
+    if (m.music?.style) bits.push(`配乐 ${MUSIC_LABELS[m.music.style as MusicStyle] || m.music.style}`);
+    if (metaEl) metaEl.textContent = [...bits, `浏览 ${a.views ?? 0}`].join(' · ');
+    const src = assetFileUrl(a.poster_url || a.image_url);
+    if (poster) poster.src = src;
+    if (dl) dl.href = src;
+    if (status) status.textContent = a.prompt ? `提示词：${a.prompt}` : '';
+  } catch (err) {
+    if (titleEl) titleEl.textContent = '分享页打不开';
+    if (status) status.textContent = (err as Error).message;
+  }
+}
+
+async function remixFromShare(): Promise<void> {
+  if (!currentWorkId) return;
+  try {
+    const a = await getAsset(currentWorkId);
+    const res = await fetch(assetFileUrl(a.image_url));
+    if (!res.ok) throw new Error(`图片下载失败 ${res.status}`);
+    const blob = await res.blob();
+    lastPrompt = a.prompt || '';
+    showView('create');
+    location.hash = '#/create';
+    await processBlob(blob, `${a.title || 'share'}.jpg`);
+  } catch (err) {
+    showNotice(`同款失败：${(err as Error).message}`);
+  }
+}
+
+async function publishShare(): Promise<void> {
+  const note = document.getElementById('share-link-note');
+  const st = document.getElementById('share-status');
+  if (st) st.textContent = '正在发布分享页…';
+  try {
+    const poster = lastPosterBlob ? await blobToDataUrl(lastPosterBlob) : undefined;
+    const u = await currentImageDataUrls();
+    if (!u) throw new Error('当前没有可发布的作品图片');
+    const rec = await createAsset({
+      title: lastName || 'SplatCard',
+      prompt: lastPrompt || undefined,
+      image: u.image,
+      poster,
+      meta: {
+        engine,
+        count: current?.count,
+        timeOfDay,
+        ambient: ambientMode,
+        music: { style: musicStyle },
+      },
+    });
+    lastShareId = rec.id;
+    const link = `${location.href.split('#')[0]}#/w/${rec.id}`;
+    if (note) {
+      note.hidden = false;
+      note.textContent = `分享页已发布：${link}`;
+    }
+    if (st) st.textContent = '分享页已发布：复制链接发给朋友，对方打开就能看海报并做同款';
+  } catch (err) {
+    if (st) st.textContent = `发布失败：${(err as Error).message}`;
+  }
+}
+
 // ---------- 分享卡片（生产级 3D 卡片海报） ----------
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rr = Math.min(r, w / 2, h / 2);
@@ -1856,6 +1957,10 @@ function openShareModal(): void {
   if (status) status.textContent = '正在生成分享图…';
   void buildSharePoster()
     .then((blob) => {
+      lastPosterBlob = blob;
+      lastShareId = '';
+      const note = document.getElementById('share-link-note');
+      if (note) note.hidden = true;
       const url = URL.createObjectURL(blob);
       if (img) img.src = url;
       if (status) status.textContent = '分享图已就绪（1200 × 1500，含 3D 快照与参数）';
@@ -2037,6 +2142,12 @@ async function boot(): Promise<void> {
   });
   $('btn-share').addEventListener('click', openShareModal);
   $('share-close').addEventListener('click', closeShareModal);
+  $('share-publish').addEventListener('click', () => void publishShare());
+  $('work-remix').addEventListener('click', () => void remixFromShare());
+  $('work-back').addEventListener('click', () => {
+    location.hash = '#/create';
+    showView('create');
+  });
   $('share-backdrop').addEventListener('click', closeShareModal);
   $('share-download').addEventListener('click', () => {
     const img = document.getElementById('share-preview') as HTMLImageElement | null;
@@ -2044,7 +2155,10 @@ async function boot(): Promise<void> {
     void fetch(img.src).then((r) => r.blob()).then((b) => downloadBlob(b, `${lastName}-share.png`));
   });
   $('share-copy').addEventListener('click', () => {
-    const text = `${lastName || 'SplatCard'} · 3D 高斯卡片（SplatCard × LAAP 空间智能）\n${location.href.split('#')[0]}#/create`;
+    const base = location.href.split('#')[0];
+    const text = lastShareId
+      ? `${lastName || 'SplatCard'} · 3D 高斯卡片\n${base}#/w/${lastShareId}`
+      : `${lastName || 'SplatCard'} · 3D 高斯卡片（SplatCard × LAAP 空间智能）\n${base}#/create`;
     void navigator.clipboard?.writeText(text).then(() => {
       const st = document.getElementById('share-status');
       if (st) st.textContent = '分享文案已复制到剪贴板';

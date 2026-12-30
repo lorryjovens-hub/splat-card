@@ -14,6 +14,10 @@ export default defineConfig({
         target: process.env.COMMUNITY_URL || 'http://127.0.0.1:8788',
         changeOrigin: true,
       },
+      '/assets-api': {
+        target: process.env.ASSETS_URL || 'http://127.0.0.1:8789',
+        changeOrigin: true,
+      },
     },
   },
   preview: {
@@ -26,6 +30,10 @@ export default defineConfig({
       },
       '/community-api': {
         target: process.env.COMMUNITY_URL || 'http://127.0.0.1:8788',
+        changeOrigin: true,
+      },
+      '/assets-api': {
+        target: process.env.ASSETS_URL || 'http://127.0.0.1:8789',
         changeOrigin: true,
       },
     },

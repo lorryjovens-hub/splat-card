@@ -1394,3 +1394,15 @@ details.pg > .btn { margin: 0 12px 10px; }
 .share-preview-wrap { border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1); background: #07080f; display: flex; justify-content: center; margin-bottom: 10px; }
 #share-preview { width: 100%; max-height: 56vh; object-fit: contain; display: block; }
 .share-modal-card .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+
+
+/* v8.4 分享页 /w/:id */
+.work-head { margin-bottom: 12px; }
+.work-card { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 18px; align-items: start; }
+.work-poster-wrap { border-radius: 22px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); background: #07080f; box-shadow: 0 40px 120px -40px rgba(0,0,0,.9); }
+#work-poster { width: 100%; display: block; }
+.work-info { display: flex; flex-direction: column; gap: 10px; }
+.work-info h2 { font-size: 22px; margin: 0; letter-spacing: .02em; }
+.work-meta { font-size: 12px; color: rgba(233,231,255,.6); font-family: 'JetBrains Mono', ui-monospace, monospace; }
+.work-info .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 900px) { .work-card { grid-template-columns: 1fr; } }

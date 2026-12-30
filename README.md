@@ -26,6 +26,11 @@
 - 设置页新增 Meshy 配置（后端地址 / API Key 直连，`localStorage['splatcard.meshy']`），静态线上站点填 Key 或后端地址即可启用；工具栏按「操作 / 视角 / 导出 / 沉浸交互」分组
 - 详见 [`docs/MESHY.md`](docs/MESHY.md)
 
+## v8.4：资产服务 + 分享页 `/w/:id`
+
+- `server/asset_server.py`（`pnpm assets`）：发布分享卡片（海报+原图+meta，SQLite + 文件存储）；分享页 `#/w/<id>` 可看海报、下载、一键做同款
+- 分享弹窗新增「发布分享页」
+
 ## v8：统一生成 Job 管线 + Seed3D + 任务中心
 
 - 后端统一异步任务：`POST /api/generate?engine=meshy|seed3d` → `GET /api/jobs/{id}`（SQLite 持久化、取消、超时、进度/阶段/耗时），`GET /api/jobs?limit=` 任务列表，`POST /api/jobs/{id}/cancel`

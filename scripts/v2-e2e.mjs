@@ -9,12 +9,15 @@ const DATA = '/tmp/splatcard-comm-e2e';
 try { rmSync(DATA, { recursive: true, force: true }); } catch {}
 process.env.SHARP_URL = 'http://127.0.0.1:8793';
 process.env.COMMUNITY_URL = 'http://127.0.0.1:8794';
+process.env.ASSETS_URL = 'http://127.0.0.1:8795';
 const sharp = spawn('python3', ['server/sharp_server.py', '--mock', '--port', '8793'], { stdio: 'ignore' });
 const comm = spawn('python3', ['server/community_server.py', '--mock-auth', '--port', '8794', '--data-dir', DATA], { stdio: 'ignore' });
+const assetsSrv = spawn('python3', ['server/asset_server.py', '--port', '8795', '--data-dir', DATA + '-assets'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitUp(url) { for (let i = 0; i < 40; i++) { try { const r = await fetch(url); if (r.ok) return true; } catch {} await sleep(150); } return false; }
 const up1 = await waitUp('http://127.0.0.1:8793/api/world/health');
 const up2 = await waitUp('http://127.0.0.1:8794/community-api/health');
+const up3 = await waitUp('http://127.0.0.1:8795/assets-api/health');
 console.log('backends:', { sharp: up1, community: up2 });
 
 const PORT = 4309;
@@ -69,6 +72,18 @@ try {
   await page.waitForFunction(() => (document.getElementById('share-status')?.textContent || '').includes('已就绪'), null, { timeout: 30000 });
   console.log('3d share:', await page.evaluate(() => ({ status: document.getElementById('share-status').textContent, img: (document.getElementById('share-preview').src || '').slice(0, 14), modal: !document.getElementById('share-modal').hidden })));
   await page.click('#share-close');
+  // 发布分享页 → /w/:id 页面（重新打开分享弹窗）
+  await page.click('#btn-share');
+  await page.waitForFunction(() => (document.getElementById('share-status')?.textContent || '').includes('已就绪'), null, { timeout: 30000 });
+  await page.click('#share-publish');
+  await page.waitForFunction(() => (document.getElementById('share-link-note')?.textContent || '').includes('#/w/'), null, { timeout: 20000 });
+  console.log('3e share published:', (await page.textContent('#share-link-note')).slice(0, 60));
+  const shareHash = await page.evaluate(() => (document.getElementById('share-link-note').textContent.match(/#\/w\/[a-f0-9]+/) || [''])[0]);
+  await page.evaluate((h) => { location.hash = h; }, shareHash);
+  await page.waitForFunction(() => document.querySelector('[data-view="work"]')?.hidden === false && (document.getElementById('work-poster')?.getAttribute('src') || '').includes('/assets-api/files/'), null, { timeout: 15000 });
+  console.log('3f work page:', { title: await page.textContent('#work-title'), poster: (await page.getAttribute('#work-poster', 'src') || '').slice(0, 40) });
+  await page.click('#work-back');
+  await page.waitForFunction(() => location.hash === '#/create' && document.querySelector('[data-view="create"]')?.hidden === false, null, { timeout: 10000 });
   await page.click('#seg-engine button[data-e="browser"]');
   await page.waitForTimeout(800);
   await page.click('#seg-engine button[data-e="browser"]');
@@ -141,5 +156,6 @@ try {
   await server.close();
   sharp.kill('SIGTERM');
   comm.kill('SIGTERM');
+  assetsSrv.kill('SIGTERM');
 }
 process.exit(failed ? 1 : 0);
