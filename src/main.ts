@@ -258,7 +258,12 @@ async function processBlob(file: Blob, name: string): Promise<void> {
     } else if (engine === 'seed3d' && seed3dOk) {
       showOverlay('Seed3D 正在生成 3D 模型…', seed3dMock ? 'mock 模式：验证 统一 Job → Seed3D → 高斯 链路' : '字节 Seed3D 1.0：单图生成带纹理 3D 网格（异步任务）');
       await nextFrame();
-      const res = await runSeed3dJob(file, baseUrl);
+      const res = await runSeed3dJob(file, baseUrl, (p) => {
+        if (p.status === 'running' || p.status === 'queued') {
+          const pct = Math.max(1, Math.round((p.progress || 0.1) * 100));
+          showOverlay('Seed3D 正在生成 3D 模型…', `${p.stage || '处理中'} · ${pct}%`, pct);
+        }
+      });
       if (my !== token) return;
       lastMeshGlb = res.glb;
       const glbBtn = document.getElementById('btn-glb');
@@ -1038,6 +1043,7 @@ function showView(v: ViewName): void {
   if (v === 'community') void loadCommunity();
   if (v === 'shelf') void renderShelf();
   if (v === 'me') renderMe();
+  if (v === 'settings') void loadJobs();
   if (v === 'settings') syncSettingsUI();
 }
 
@@ -1052,6 +1058,32 @@ function router(): void {
 let imageGen: ImageGenSettings = loadImageGen();
 let lastPrompt = '';
 let aiBusy = false;
+
+async function loadJobs(): Promise<void> {
+  const box = document.getElementById('jobs-list');
+  const val = document.getElementById('jobs-val');
+  if (!box) return;
+  try {
+    const r = await fetch(new URL('api/jobs?limit=10', baseUrl), { signal: AbortSignal.timeout(2500) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = (await r.json()) as {
+      jobs?: { id: string; engine: string; status: string; stage?: string; durationMs?: number }[];
+    };
+    const jobs = j.jobs || [];
+    if (val) val.textContent = jobs.length ? `最近 ${jobs.length} 条` : '暂无';
+    box.innerHTML = jobs.length
+      ? jobs
+          .map((k) => {
+            const live = k.status === 'running' || k.status === 'queued';
+            return `<div class="job-row"><span class="job-st ${k.status}">${k.status}</span> · ${k.engine} · ${k.stage || ''}${k.durationMs ? ` · ${(k.durationMs / 1000).toFixed(1)}s` : ''} <code>${k.id.slice(0, 6)}</code>${live ? ` <button class="btn job-cancel" data-id="${k.id}" type="button">取消</button>` : ''}</div>`;
+          })
+          .join('')
+      : '<div class="control-note">还没有任务</div>';
+  } catch {
+    if (val) val.textContent = '后端未连接';
+    box.innerHTML = '<div class="control-note">后端未连接（/api/jobs）—— 启动 server/sharp_server.py 后可见</div>';
+  }
+}
 
 function syncSettingsUI(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-ig-provider button')) {
@@ -1971,6 +2003,12 @@ async function boot(): Promise<void> {
     }
     const sv = document.getElementById('seed3d-val');
     if (sv) sv.textContent = h.ready ? (h.mock ? 'Seed3D：已就绪（mock）' : 'Seed3D：已就绪') : 'Seed3D：未检测（后端设 SEED3D_API_KEY / SEED3D_CMD）';
+  });
+  $('jobs-refresh').addEventListener('click', () => void loadJobs());
+  $('jobs-list').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('.job-cancel') as HTMLElement | null;
+    if (!b?.dataset.id) return;
+    void fetch(new URL(`api/jobs/${b.dataset.id}/cancel`, baseUrl), { method: 'POST' }).then(() => loadJobs());
   });
   $('meshy-save').addEventListener('click', () => {
     saveMeshyConfig({

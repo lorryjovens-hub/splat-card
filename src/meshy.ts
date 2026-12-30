@@ -434,7 +434,11 @@ export async function detectSeed3d(baseUrl: string): Promise<Seed3dHealth> {
 }
 
 /** 提交 Seed3D 任务（POST /api/generate?engine=seed3d）并轮询 /api/jobs/{id}，拿到 GLB。 */
-export async function runSeed3dJob(image: Blob, baseUrl: string): Promise<MeshyResult> {
+export async function runSeed3dJob(
+  image: Blob,
+  baseUrl: string,
+  onProgress?: (p: { status?: string; stage?: string; progress?: number }) => void,
+): Promise<MeshyResult> {
   const r = await fetch(new URL('api/generate?engine=seed3d', baseUrl), {
     method: 'POST',
     headers: { 'Content-Type': image.type || 'image/jpeg' },
@@ -452,10 +456,15 @@ export async function runSeed3dJob(image: Blob, baseUrl: string): Promise<MeshyR
     const s = await fetch(new URL(`api/jobs/${c.jobId}`, baseUrl));
     if (!s.ok) throw new Error(`查询任务失败 ${s.status}`);
     const j = (await s.json()) as {
-      job?: { status?: string; error?: string; result?: { glb?: string; mock?: boolean; taskId?: string; formats?: string[] } };
+      job?: {
+        status?: string; error?: string; stage?: string; progress?: number;
+        result?: { glb?: string; mock?: boolean; taskId?: string; formats?: string[] };
+      };
     };
     const job = j.job;
     if (!job) throw new Error('Seed3D 任务丢失');
+    onProgress?.({ status: job.status, stage: job.stage, progress: job.progress });
+    if (job.status === 'canceled') throw new Error('任务已取消');
     if (job.status === 'succeeded') {
       const res = job.result || {};
       if (!res.glb) throw new Error('Seed3D 没有返回 GLB');

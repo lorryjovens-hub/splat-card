@@ -26,6 +26,12 @@
 - 设置页新增 Meshy 配置（后端地址 / API Key 直连，`localStorage['splatcard.meshy']`），静态线上站点填 Key 或后端地址即可启用；工具栏按「操作 / 视角 / 导出 / 沉浸交互」分组
 - 详见 [`docs/MESHY.md`](docs/MESHY.md)
 
+## v8：统一生成 Job 管线 + Seed3D + 任务中心
+
+- 后端统一异步任务：`POST /api/generate?engine=meshy|seed3d` → `GET /api/jobs/{id}`（SQLite 持久化、取消、超时、进度/阶段/耗时），`GET /api/jobs?limit=` 任务列表，`POST /api/jobs/{id}/cancel`
+- 新引擎「Seed3D 网格」（字节 Seed3D 1.0 图生 3D，mock / SEED3D_CMD / SEED3D_API_KEY）
+- 设置页「生成任务（Job）」卡片：最近任务 + 刷新 + 取消；详情见 [`docs/V8.md`](docs/V8.md)
+
 ## v6：深度融合——直接改在 Mineradio 上
 
 - **实时 3D 卡片进舞台**：进入「舞台」时，主应用的 WebGL 3D 高斯画布被**真正搬进 Mineradio 的 iframe 文档**（`adoptCanvasIntoStage`），实时渲染在它的粒子/歌词舞台之上（不是截图）；退出舞台时搬回原位

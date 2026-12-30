@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import uuid
 import base64
 import json
@@ -162,6 +163,91 @@ def run_meshy(data: bytes, mock: bool) -> dict:
 
 JOBS: dict = {}
 JOBS_LOCK = threading.Lock()
+_DB_LOCK = threading.Lock()
+JOBS_DB_PATH = Path(os.environ.get("JOBS_DB", str(Path(__file__).resolve().parent.parent / "data" / "jobs" / "jobs.db")))
+JOB_MAX_SECONDS = int(os.environ.get("JOB_TIMEOUT_SECONDS", "900"))
+
+
+def _jobs_conn() -> sqlite3.Connection:
+    JOBS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(JOBS_DB_PATH), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS jobs (
+        id TEXT PRIMARY KEY, engine TEXT, status TEXT, progress REAL DEFAULT 0, stage TEXT DEFAULT '',
+        created_at REAL, updated_at REAL, finished_at REAL, mock INTEGER DEFAULT 0,
+        input_bytes INTEGER DEFAULT 0, error TEXT DEFAULT '', result_json TEXT DEFAULT '', duration_ms INTEGER DEFAULT 0
+    )"""
+    )
+    return conn
+
+
+def job_set(jid: str, **fields) -> None:
+    now = time.time()
+    with JOBS_LOCK:
+        job = JOBS.setdefault(jid, {"id": jid})
+        job.update(fields)
+        job["updatedAt"] = now
+        snap = dict(job)
+    with _DB_LOCK:
+        conn = _jobs_conn()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO jobs (id, engine, status, progress, stage, created_at, updated_at, finished_at, mock, input_bytes, error, result_json, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    snap.get("id"), snap.get("engine", ""), snap.get("status", "queued"),
+                    float(snap.get("progress", 0) or 0), snap.get("stage", "") or "",
+                    float(snap.get("createdAt", now) or now), now, float(snap.get("finishedAt", 0) or 0),
+                    1 if snap.get("mock") else 0, int(snap.get("inputBytes", 0) or 0),
+                    snap.get("error", "") or "",
+                    json.dumps(snap["result"], ensure_ascii=False) if snap.get("result") else "",
+                    int(snap.get("durationMs", 0) or 0),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _row_to_job(r: sqlite3.Row) -> dict:
+    job = {
+        "id": r["id"], "engine": r["engine"], "status": r["status"], "progress": r["progress"], "stage": r["stage"],
+        "createdAt": r["created_at"], "updatedAt": r["updated_at"], "finishedAt": r["finished_at"],
+        "mock": bool(r["mock"]), "inputBytes": r["input_bytes"], "error": r["error"], "durationMs": r["duration_ms"],
+    }
+    if r["result_json"]:
+        try:
+            job["result"] = json.loads(r["result_json"])
+        except Exception:  # noqa: BLE001
+            pass
+    return job
+
+
+def recover_jobs() -> None:
+    """进程启动时从 SQLite 恢复历史任务；上次运行中/排队的任务标记中断。"""
+    try:
+        conn = _jobs_conn()
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 200").fetchall()
+    finally:
+        conn.close()
+    for r in rows:
+        job = _row_to_job(r)
+        with JOBS_LOCK:
+            JOBS[job["id"]] = job
+        if job["status"] in ("queued", "running"):
+            job_set(job["id"], status="failed", stage="中断", error="后端重启，任务中断", finishedAt=time.time())
+
+
+def list_jobs(limit: int = 20) -> list:
+    conn = _jobs_conn()
+    try:
+        rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (int(limit),)).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_job(r) for r in rows]
 
 
 def run_seed3d(data: bytes, mock: bool) -> dict:
@@ -221,29 +307,53 @@ def run_seed3d(data: bytes, mock: bool) -> dict:
 
 
 def start_job(engine: str, data: bytes, mock: bool) -> str:
-    """统一异步任务：POST /api/generate?engine=... 返回 jobId，GET /api/jobs/{id} 轮询。"""
+    """统一异步任务（SQLite 持久化）：POST /api/generate?engine=... 返回 jobId，GET /api/jobs/{id} 轮询，POST /api/jobs/{id}/cancel 取消。"""
     jid = uuid.uuid4().hex[:16]
     now = time.time()
-    with JOBS_LOCK:
-        JOBS[jid] = {"id": jid, "engine": engine, "status": "queued", "createdAt": now, "updatedAt": now, "mock": mock}
+    job_set(jid, engine=engine, status="queued", progress=0.0, stage="排队中", createdAt=now, updatedAt=now, finishedAt=0, mock=mock, inputBytes=len(data), error="", durationMs=0)
 
     def run() -> None:
+        started = time.time()
+        job_set(jid, status="running", progress=0.15, stage=("Meshy 生成中" if engine == "meshy" else "Seed3D 生成中"))
+        holder: dict = {}
+        err: dict = {}
+
+        def work() -> None:
+            try:
+                if engine == "meshy":
+                    holder["r"] = run_meshy(data, mock)
+                elif engine == "seed3d":
+                    holder["r"] = run_seed3d(data, mock)
+                else:
+                    raise RuntimeError("unknown engine: " + engine)
+            except Exception as exc:  # noqa: BLE001
+                err["e"] = exc
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        t.join(JOB_MAX_SECONDS)
+        dur = int((time.time() - started) * 1000)
         with JOBS_LOCK:
-            JOBS[jid].update({"status": "running", "updatedAt": time.time()})
-        try:
-            if engine == "meshy":
-                r = run_meshy(data, mock)
-            elif engine == "seed3d":
-                r = run_seed3d(data, mock)
-            else:
-                raise RuntimeError("unknown engine: " + engine)
-            result = {"kind": "glb", "glb": r["glb"], "mock": r.get("mock", False), "taskId": r.get("taskId", ""), "formats": r.get("formats", [])}
-            with JOBS_LOCK:
-                JOBS[jid].update({"status": "succeeded", "result": result, "updatedAt": time.time()})
-        except Exception as exc:  # noqa: BLE001
-            sys.stderr.write(f"[sharp_server] job {jid} failed: {exc}\n")
-            with JOBS_LOCK:
-                JOBS[jid].update({"status": "failed", "error": str(exc), "updatedAt": time.time()})
+            canceled = bool(JOBS.get(jid, {}).get("cancelRequested"))
+            cur_status = JOBS.get(jid, {}).get("status")
+        if cur_status == "canceled":
+            job_set(jid, finishedAt=time.time(), durationMs=dur)
+            return
+        if t.is_alive():
+            sys.stderr.write(f"[sharp_server] job {jid} timeout\n")
+            job_set(jid, status="failed", stage="超时", error=f"任务超时（>{JOB_MAX_SECONDS}s）", finishedAt=time.time(), durationMs=dur)
+            return
+        if canceled:
+            job_set(jid, status="canceled", stage="已取消", finishedAt=time.time(), durationMs=dur)
+            return
+        if "e" in err:
+            e = err["e"]
+            sys.stderr.write(f"[sharp_server] job {jid} failed: {e}\n")
+            job_set(jid, status="failed", stage="失败", error=str(e), finishedAt=time.time(), durationMs=dur)
+            return
+        r = holder.get("r", {})
+        result = {"kind": "glb", "glb": r["glb"], "mock": r.get("mock", False), "taskId": r.get("taskId", ""), "formats": r.get("formats", [])}
+        job_set(jid, status="succeeded", progress=1.0, stage="完成", result=result, finishedAt=time.time(), durationMs=dur)
 
     threading.Thread(target=run, daemon=True).start()
     return jid
@@ -297,6 +407,14 @@ class Handler(BaseHTTPRequestHandler):
                 ],
             })
             return
+        if path == "/api/jobs":
+            try:
+                q = self.path.split("limit=", 1)[1].split("&", 1)[0] if "limit=" in self.path else "20"
+                limit = max(1, min(100, int(q)))
+            except Exception:  # noqa: BLE001
+                limit = 20
+            self._json(200, {"ok": True, "jobs": list_jobs(limit)})
+            return
         if path.startswith("/api/jobs/"):
             jid = path.split("/api/jobs/", 1)[1]
             with JOBS_LOCK:
@@ -329,6 +447,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?")[0]
+        if path.startswith("/api/jobs/") and path.endswith("/cancel"):
+            jid = path[len("/api/jobs/"):-len("/cancel")]
+            with JOBS_LOCK:
+                job = JOBS.get(jid)
+                if job and job.get("status") in ("queued", "running"):
+                    job["cancelRequested"] = True
+            if not job:
+                self._json(404, {"ok": False, "error": "job not found"})
+                return
+            if job.get("status") == "queued":
+                job_set(jid, status="canceled", stage="已取消", finishedAt=time.time())
+            self._json(200, {"ok": True, "status": (JOBS.get(jid) or {}).get("status", "canceled")})
+            return
         if path not in ("/api/sharp", "/api/world", "/api/meshy") and not path.startswith("/api/generate"):
             self._json(404, {"ok": False, "error": "not found"})
             return
@@ -450,6 +581,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    recover_jobs()
     parser = argparse.ArgumentParser(description="SplatCard SHARP backend")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--host", default="127.0.0.1")
