@@ -18,6 +18,7 @@
           <span class="brand-name">Splat<b>Card</b></span>
         </a>
         <nav class="side-nav" aria-label="主导航">
+          <a href="#/home" data-nav="home"><span>⌂</span> 首页</a>
           <a href="#/create" data-nav="create" class="on"><span>✦</span> 创作</a>
           <a href="#/community" data-nav="community"><span>◉</span> 社区</a>
           <a href="#/shelf" data-nav="shelf"><span>⌘</span> 歌单</a>
@@ -43,6 +44,21 @@
       </header>
 
       <main id="main">
+        <section class="view view-home" data-view="home">
+          <div class="home-hero">
+            <div class="home-kicker">LAAP 空间智能 · SplatCard</div>
+            <h1 class="home-title">一张图，<em>立起来</em>。</h1>
+            <p class="home-sub">导入图片生成可旋转的 3D 高斯卡片：AI 作画 → 3D 网格/高斯 → 配乐与歌词舞台 → 分享给朋友。</p>
+            <div class="home-cta"><button id="home-start" class="btn primary" type="button">开始创作</button><button id="home-stage" class="btn" type="button">进入舞台</button><button id="home-shelf" class="btn" type="button">逛逛歌单</button></div>
+          </div>
+          <div class="home-cards">
+            <button class="home-card" id="home-card-create" type="button"><span class="hc-ico">✦</span><b>工作室</b><span>上传或 AI 生图，生成 3D 卡片，调引擎·时间·氛围·配乐</span></button>
+            <button class="home-card" id="home-card-stage" type="button"><span class="hc-ico">◈</span><b>舞台</b><span>Mineradio 粒子与歌词舞台，实时渲染你的 3D 卡片</span></button>
+            <button class="home-card" id="home-card-community" type="button"><span class="hc-ico">◉</span><b>社区</b><span>发布作品、点赞评论、一键重播同款 3D</span></button>
+          </div>
+          <div class="home-foot">SplatCard × LAAP 空间智能 · 支持导出 .PLY / .SPLAT / .GLB、分享 PNG 与短链分享页</div>
+        </section>
+
         <section class="view view-create" data-view="create">
         <section class="stage-col">
           <div class="stage" id="stage">

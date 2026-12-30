@@ -1406,3 +1406,26 @@ details.pg > .btn { margin: 0 12px 10px; }
 .work-meta { font-size: 12px; color: rgba(233,231,255,.6); font-family: 'JetBrains Mono', ui-monospace, monospace; }
 .work-info .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 900px) { .work-card { grid-template-columns: 1fr; } }
+
+
+/* ============ v8.5：首页 Landing ============ */
+.view-home { display: flex; flex-direction: column; gap: 22px; padding: 20px 4px 30px; }
+.home-hero { padding: 30px 28px 26px; border-radius: 26px; border: 1px solid rgba(255,255,255,.1);
+  background: radial-gradient(120% 140% at 12% 0%, rgba(124,92,255,.34), transparent 60%), radial-gradient(90% 120% at 96% 20%, rgba(79,209,197,.2), transparent 58%), linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+  box-shadow: 0 40px 120px -50px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.08); }
+.home-kicker { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: rgba(233,231,255,.6); font-family: 'JetBrains Mono', ui-monospace, monospace; margin-bottom: 12px; }
+.home-title { margin: 0 0 12px; font-size: clamp(34px, 6vw, 58px); line-height: 1.08; letter-spacing: .01em; font-weight: 700; }
+.home-title em { font-style: normal; background: linear-gradient(90deg, #fff, #cfc4ff 50%, #9fe7de); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.home-sub { margin: 0 0 18px; max-width: 620px; font-size: 14px; line-height: 1.7; color: rgba(233,231,255,.68); }
+.home-cta { display: flex; gap: 10px; flex-wrap: wrap; }
+.home-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.home-card { text-align: left; display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,.09);
+  background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02)); color: #e9e7ff; cursor: pointer; font: inherit;
+  transition: transform .24s cubic-bezier(.16,1,.3,1), border-color .2s ease, box-shadow .3s ease; }
+.home-card:hover { transform: translateY(-3px); border-color: rgba(155,140,255,.4); box-shadow: 0 24px 60px -30px rgba(124,92,255,.6); }
+.home-card b { font-size: 15px; }
+.home-card span:last-child { font-size: 12px; line-height: 1.6; color: rgba(233,231,255,.55); }
+.hc-ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 12px; font-size: 16px;
+  background: linear-gradient(135deg, rgba(155,140,255,.35), rgba(79,209,197,.2)); border: 1px solid rgba(255,255,255,.12); }
+.home-foot { font-size: 11.5px; color: rgba(233,231,255,.4); letter-spacing: .03em; text-align: center; }
+@media (max-width: 900px) { .home-cards { grid-template-columns: 1fr; } .home-hero { padding: 22px 18px 20px; } }

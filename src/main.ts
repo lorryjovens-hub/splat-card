@@ -982,7 +982,7 @@ async function toggleGesture(): Promise<void> {
 }
 
 // ---------- 多视图路由（#/create #/community #/me #/settings） ----------
-type ViewName = 'create' | 'community' | 'shelf' | 'stage' | 'work' | 'me' | 'settings';
+type ViewName = 'home' | 'create' | 'community' | 'shelf' | 'stage' | 'work' | 'me' | 'settings';
 
 function renderMe(): void {
   const body = document.getElementById('me-account-body');
@@ -1067,7 +1067,9 @@ function router(): void {
             ? 'me'
             : h === 'settings'
               ? 'settings'
-              : 'create';
+              : h === '' || h === 'home'
+                ? 'home'
+                : 'create';
   showView(v);
 }
 
@@ -2164,6 +2166,14 @@ async function boot(): Promise<void> {
       if (st) st.textContent = '分享文案已复制到剪贴板';
     });
   });
+  const go = (hash: string, v: ViewName): void => {
+    location.hash = hash;
+    showView(v);
+  };
+  for (const id of ['home-start', 'home-card-create']) $(id).addEventListener('click', () => go('#/create', 'create'));
+  for (const id of ['home-stage', 'home-card-stage']) $(id).addEventListener('click', () => go('#/stage', 'stage'));
+  for (const id of ['home-community', 'home-card-community']) $(id).addEventListener('click', () => go('#/community', 'community'));
+  $('home-shelf').addEventListener('click', () => go('#/shelf', 'shelf'));
   $('btn-stage-exit').addEventListener('click', () => {
     location.hash = '#/create';
     showView('create');
