@@ -64,6 +64,11 @@ try {
   await page.click('#seg-engine button[data-e="seed3d"]');
   await page.waitForFunction(() => (document.getElementById('info-engine')?.textContent || '').includes('Seed3D'), null, { timeout: 30000 });
   console.log('3c seed3d engine:', { engine: await page.textContent('#info-engine'), count: await page.textContent('#info-count') });
+  // 分享卡片（舞台快照 → 海报 PNG）
+  await page.click('#btn-share');
+  await page.waitForFunction(() => (document.getElementById('share-status')?.textContent || '').includes('已就绪'), null, { timeout: 30000 });
+  console.log('3d share:', await page.evaluate(() => ({ status: document.getElementById('share-status').textContent, img: (document.getElementById('share-preview').src || '').slice(0, 14), modal: !document.getElementById('share-modal').hidden })));
+  await page.click('#share-close');
   await page.click('#seg-engine button[data-e="browser"]');
   await page.waitForTimeout(800);
   await page.click('#seg-engine button[data-e="browser"]');

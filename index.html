@@ -51,6 +51,9 @@
             <canvas class="stage-layer" id="viz-canvas" aria-hidden="true"></canvas>
             <canvas class="stage-layer" id="globe-canvas" aria-hidden="true"></canvas>
             <div class="vignette"></div>
+            <div class="stage-orbit" aria-hidden="true"></div>
+            <div class="stage-spot" aria-hidden="true"></div>
+            <div class="stage-ornament" aria-hidden="true"><span class="so tl"></span><span class="so tr"></span><span class="so bl"></span><span class="so br"></span></div>
             <div class="chip chip-title"><span class="dot"></span><span id="card-title">SplatCard</span></div>
             <div class="chip chip-live"><span class="pulse"></span>3DGS</div>
             <div class="stage-meta">
@@ -111,6 +114,7 @@
               <button id="btn-splat" class="btn">导出 .SPLAT</button>
               <button id="btn-png" class="btn">保存 PNG</button>
               <button id="btn-clip" class="btn" title="录制 4 秒循环短片（WebM，含环境粒子与雪景球）">导出短片</button>
+              <button id="btn-share" class="btn" title="生成可发布的 3D 卡片分享图">分享卡片</button>
             </span>
             <span class="tb-group">
               <button id="btn-vr" class="btn vr" title="在 VR 头显（PICO / Meta Quest）里观看">进入 VR</button>
@@ -374,6 +378,15 @@
       <button id="btn-stage-exit" class="btn primary stage-exit" type="button">← 退出舞台</button>
     </section>
 
+    <div class="modal" id="share-modal" hidden>
+      <div class="modal-backdrop" id="share-backdrop"></div>
+      <div class="modal-card share-modal-card" role="dialog" aria-modal="true" aria-label="分享卡片">
+        <div class="modal-head"><b>分享卡片</b><button class="modal-close" id="share-close" type="button" aria-label="关闭">✕</button></div>
+        <div class="share-preview-wrap"><img id="share-preview" alt="分享卡片预览" /></div>
+        <div class="row-btns"><button id="share-download" class="btn primary" type="button">下载分享图 PNG</button><button id="share-copy" class="btn" type="button">复制分享文案</button></div>
+        <div class="control-note" id="share-status">把当前 3D 卡片配成一张可发布的分享图</div>
+      </div>
+    </div>
     <div class="modal" id="badges-modal" hidden>
       <div class="modal-backdrop" id="badges-backdrop"></div>
       <div class="modal-card badges-card" role="dialog" aria-modal="true" aria-label="记忆徽章收藏册">

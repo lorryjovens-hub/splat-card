@@ -1358,3 +1358,39 @@ details.pg > .btn { margin: 0 12px 10px; }
 .job-st.running { background: rgba(155,140,255,.25); color: #cfc4ff; }
 .job-st.canceled { background: rgba(255,255,255,.1); color: rgba(233,231,255,.55); }
 .job-cancel { padding: 2px 8px !important; font-size: 10px !important; }
+
+
+/* ============ v8.3：生产级 3D 卡片舞台 + 分享卡片 ============ */
+.stage { --mx: 50%; --my: 42%; }
+.stage-spot {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(440px 320px at var(--mx) var(--my), rgba(150, 140, 255, 0.16), transparent 68%);
+  mix-blend-mode: screen; transition: background .25s ease;
+}
+.stage-orbit {
+  position: absolute; left: 50%; top: 47%; width: min(62vmin, 480px); aspect-ratio: 1;
+  transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; z-index: 2;
+  border: 1px solid rgba(155, 140, 255, 0.14);
+  box-shadow: 0 0 70px rgba(124, 92, 255, 0.14), inset 0 0 60px rgba(79, 209, 197, 0.05);
+}
+.stage-orbit::before {
+  content: ''; position: absolute; inset: -1px; border-radius: 50%;
+  border: 1px dashed rgba(233, 231, 255, 0.12);
+  animation: orbitSpin 40s linear infinite;
+}
+.stage-orbit::after {
+  content: ''; position: absolute; inset: 14%; border-radius: 50%;
+  background: radial-gradient(closest-side, transparent 62%, rgba(155, 140, 255, 0.08) 100%);
+}
+@keyframes orbitSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .stage-orbit::before { animation: none; } }
+.stage-ornament { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.stage-ornament .so { position: absolute; width: 18px; height: 18px; border: 1px solid rgba(233, 231, 255, 0.22); }
+.stage-ornament .so.tl { left: 14px; top: 14px; border-right: none; border-bottom: none; border-radius: 8px 0 0 0; }
+.stage-ornament .so.tr { right: 14px; top: 14px; border-left: none; border-bottom: none; border-radius: 0 8px 0 0; }
+.stage-ornament .so.bl { left: 14px; bottom: 14px; border-right: none; border-top: none; border-radius: 0 0 0 8px; }
+.stage-ornament .so.br { right: 14px; bottom: 14px; border-left: none; border-top: none; border-radius: 0 0 8px 0; }
+.share-modal-card { max-width: min(94vw, 560px); max-height: 92vh; overflow: auto; }
+.share-preview-wrap { border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1); background: #07080f; display: flex; justify-content: center; margin-bottom: 10px; }
+#share-preview { width: 100%; max-height: 56vh; object-fit: contain; display: block; }
+.share-modal-card .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }

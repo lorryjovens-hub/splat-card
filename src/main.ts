@@ -62,6 +62,8 @@ const globe = new SnowGlobe($<HTMLCanvasElement>('globe-canvas'));
 const ambientCanvas = $<HTMLCanvasElement>('ambient-canvas');
 const globeCanvas = $<HTMLCanvasElement>('globe-canvas');
 const TIME_ORDER: TimeOfDay[] = ['dawn', 'noon', 'night'];
+const TIME_LABELS: Record<TimeOfDay, string> = { dawn: '晨光', noon: '日光', night: '夜色' };
+const TODAY_LABEL: Record<TimeOfDay, string> = { dawn: '晨', noon: '午', night: '夜' };
 const music = new MusicEngine();
 let musicStyle: MusicStyle = 'calm';
 let musicPlaying = false;
@@ -1759,6 +1761,115 @@ async function stageGenerateFromImage(dataUrl: string, title: string, prompt?: s
   }
 }
 
+// ---------- 分享卡片（生产级 3D 卡片海报） ----------
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+async function buildSharePoster(): Promise<Blob> {
+  const W = 1200, H = 1500;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d')!;
+  // 背景：极光渐变
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#0b0a1f'); bg.addColorStop(0.45, '#070812'); bg.addColorStop(1, '#05060c');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  const g1 = ctx.createRadialGradient(W * 0.2, H * 0.12, 0, W * 0.2, H * 0.12, W * 0.75);
+  g1.addColorStop(0, 'rgba(124,92,255,.4)'); g1.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+  const g2 = ctx.createRadialGradient(W * 0.86, H * 0.28, 0, W * 0.86, H * 0.28, W * 0.6);
+  g2.addColorStop(0, 'rgba(79,209,197,.24)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+
+  // 玻璃卡面
+  const cardX = 80, cardY = 150, cardW = W - 160, cardH = 1000;
+  ctx.save();
+  roundRectPath(ctx, cardX, cardY, cardW, cardH, 46);
+  const glass = ctx.createLinearGradient(0, cardY, 0, cardY + cardH);
+  glass.addColorStop(0, 'rgba(255,255,255,.1)'); glass.addColorStop(1, 'rgba(255,255,255,.025)');
+  ctx.fillStyle = glass; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.stroke();
+  ctx.restore();
+
+  // 3D 快照（透明底）
+  try {
+    const shot = await viewer.captureBlob();
+    if (shot) {
+      const bmp = await createImageBitmap(shot);
+      const pad = 70;
+      const availW = cardW - pad * 2, availH = cardH - pad * 2 - 80;
+      const k = Math.min(availW / bmp.width, availH / bmp.height);
+      const dw = bmp.width * k, dh = bmp.height * k;
+      const dx = cardX + (cardW - dw) / 2, dy = cardY + (cardH - dh) / 2 - 40;
+      // 轨道光圈 + 底部辉光
+      ctx.save();
+      ctx.strokeStyle = 'rgba(155,140,255,.28)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(cardX + cardW / 2, cardY + cardH / 2 + 10, Math.min(availW, availH) * 0.44, Math.min(availW, availH) * 0.44, 0, 0, Math.PI * 2); ctx.stroke();
+      const glow = ctx.createRadialGradient(cardX + cardW / 2, cardY + cardH - 150, 0, cardX + cardW / 2, cardY + cardH - 150, 380);
+      glow.addColorStop(0, 'rgba(124,92,255,.35)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow; ctx.fillRect(cardX, cardY + cardH - 420, cardW, 420);
+      ctx.drawImage(bmp, dx, dy, dw, dh);
+      ctx.restore();
+      bmp.close?.();
+    }
+  } catch { /* 快照失败仍出海报 */ }
+
+  // 文案
+  ctx.fillStyle = '#ffffff';
+  ctx.font = "700 64px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
+  ctx.fillText(lastName.slice(0, 14) || 'SplatCard', cardX + 12, cardY + cardH + 110);
+  ctx.font = "400 28px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
+  ctx.fillStyle = 'rgba(233,231,255,.7)';
+  const styleLabel = MUSIC_LABELS[musicStyle];
+  const meta = `${current ? fmtCount(current.count) + ' 高斯' : '3D 高斯卡片'} · ${TIME_LABELS[timeOfDay]} · ${TODAY_LABEL[timeOfDay]} · 配乐 ${styleLabel}`;
+  ctx.fillText(meta, cardX + 12, cardY + cardH + 164);
+  if (lastPrompt) {
+    ctx.font = "400 24px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
+    ctx.fillStyle = 'rgba(233,231,255,.48)';
+    ctx.fillText(lastPrompt.slice(0, 46), cardX + 12, cardY + cardH + 210);
+  }
+  // 品牌落款
+  ctx.font = "600 26px 'JetBrains Mono', ui-monospace, monospace";
+  ctx.fillStyle = 'rgba(233,231,255,.6)';
+  ctx.fillText('SplatCard × LAAP 空间智能', cardX + 12, H - 70);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(233,231,255,.4)';
+  ctx.fillText('splat.laap.cn', W - cardX - 12, H - 70);
+  ctx.textAlign = 'left';
+
+  return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('海报生成失败'))), 'image/png'));
+}
+
+function openShareModal(): void {
+  const modal = document.getElementById('share-modal');
+  if (modal) modal.hidden = false;
+  const img = document.getElementById('share-preview') as HTMLImageElement | null;
+  const status = document.getElementById('share-status');
+  if (status) status.textContent = '正在生成分享图…';
+  void buildSharePoster()
+    .then((blob) => {
+      const url = URL.createObjectURL(blob);
+      if (img) img.src = url;
+      if (status) status.textContent = '分享图已就绪（1200 × 1500，含 3D 快照与参数）';
+    })
+    .catch((err) => {
+      if (status) status.textContent = '分享图生成失败：' + (err as Error).message;
+    });
+}
+
+function closeShareModal(): void {
+  const modal = document.getElementById('share-modal');
+  if (modal) modal.hidden = true;
+}
+
 async function boot(): Promise<void> {
   // 账号 UI 不依赖 WebGL：即使设备不支持 3D 渲染，登录/账号面板也要可用
   wireLaap();
@@ -1918,6 +2029,27 @@ async function boot(): Promise<void> {
   });
   const viz = new SpectrumRing($<HTMLCanvasElement>('viz-canvas'), () => music.freqData(), () => music.isPlaying);
   viz.start();
+  const stageSpot = document.getElementById('stage-spot');
+  stage?.addEventListener('pointermove', (e) => {
+    const r = stage.getBoundingClientRect();
+    stage.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
+    stage.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
+  });
+  $('btn-share').addEventListener('click', openShareModal);
+  $('share-close').addEventListener('click', closeShareModal);
+  $('share-backdrop').addEventListener('click', closeShareModal);
+  $('share-download').addEventListener('click', () => {
+    const img = document.getElementById('share-preview') as HTMLImageElement | null;
+    if (!img?.src) return;
+    void fetch(img.src).then((r) => r.blob()).then((b) => downloadBlob(b, `${lastName}-share.png`));
+  });
+  $('share-copy').addEventListener('click', () => {
+    const text = `${lastName || 'SplatCard'} · 3D 高斯卡片（SplatCard × LAAP 空间智能）\n${location.href.split('#')[0]}#/create`;
+    void navigator.clipboard?.writeText(text).then(() => {
+      const st = document.getElementById('share-status');
+      if (st) st.textContent = '分享文案已复制到剪贴板';
+    });
+  });
   $('btn-stage-exit').addEventListener('click', () => {
     location.hash = '#/create';
     showView('create');
