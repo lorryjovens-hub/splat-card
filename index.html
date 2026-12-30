@@ -286,6 +286,8 @@
           <div class="comm-head">
             <h2>社区</h2>
             <div class="seg" id="seg-comm-sort"><button data-s="new" class="on">最新</button><button data-s="hot">最热</button></div>
+            <input id="comm-search" class="comm-input" placeholder="搜索作品（标题/描述/提示词）" style="max-width:210px;margin:0 8px" />
+            <button id="btn-comm-index" class="btn" type="button" title="把当前加载的作品写入 AI 向量库（需要 vector_server 或 nginx 代理）">建索引</button>
             <button id="btn-comm-refresh" class="btn" type="button">刷新</button>
           </div>
           <div class="comm-status" id="comm-status">加载中…</div>

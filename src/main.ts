@@ -1258,6 +1258,9 @@ async function currentImageDataUrls(): Promise<{ image: string; thumb: string } 
   return { image: c.toDataURL('image/jpeg', 0.82), thumb: tc.toDataURL('image/jpeg', 0.7) };
 }
 
+let commQuery = '';
+let commHits: Set<string> | null = null;
+
 function renderCommunityFeed(): void {
   const feed = $('comm-feed');
   feed.innerHTML = '';
@@ -1269,7 +1272,14 @@ function renderCommunityFeed(): void {
     return;
   }
   const base = communityBase();
-  for (const post of communityPosts) {
+  const q = commQuery.trim().toLowerCase();
+  const list = q
+    ? communityPosts.filter((p) => {
+        if (commHits) return commHits.has(String(p.id));
+        return `${p.title} ${p.description || ''} ${p.prompt || ''}`.toLowerCase().includes(q);
+      })
+    : communityPosts;
+  for (const post of list) {
     const card = document.createElement('article');
     card.className = 'comm-card';
     const img = document.createElement('img');
@@ -2339,6 +2349,40 @@ async function boot(): Promise<void> {
     $('world-note').textContent = ok
       ? '世界模型后端已就绪（/api/world/health）：引擎里可选「世界模型」。'
       : '未检测到：请启动 python3 server/sharp_server.py --mock（或设 WORLD_CMD 接 HunyuanWorld-Mirror / SHARP）。';
+  });
+  let commSearchTimer = 0;
+  $('comm-search').addEventListener('input', (e) => {
+    commQuery = (e.target as HTMLInputElement).value || '';
+    window.clearTimeout(commSearchTimer);
+    commSearchTimer = window.setTimeout(() => {
+      const q = commQuery.trim();
+      if (!q) { commHits = null; renderCommunityFeed(); return; }
+      void fetch('/vector-api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: q, k: 30 }), signal: AbortSignal.timeout(2500) })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no vector'))) as Promise<{ hits?: { id: string; meta?: { type?: string; id?: string }; score?: number }[] }>)
+        .then((j) => {
+          const ids = new Set<string>();
+          for (const h of j.hits || []) {
+            if (h.meta?.type === 'post' && h.meta.id) ids.add(String(h.meta.id));
+            else if (String(h.id).startsWith('post:')) ids.add(String(h.id).slice(5));
+          }
+          commHits = ids;
+          renderCommunityFeed();
+        })
+        .catch(() => { commHits = null; renderCommunityFeed(); });
+    }, 260);
+  });
+  $('btn-comm-index').addEventListener('click', () => {
+    void (async () => {
+      const items = communityPosts.map((p) => ({ id: `post:${p.id}`, text: `${p.title} ${p.description || ''} ${p.prompt || ''}`, meta: { type: 'post', id: p.id, title: p.title } }));
+      let ok = 0;
+      for (const it of items) {
+        try {
+          const r = await fetch('/vector-api/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(it) });
+          if (r.ok) ok++;
+        } catch { break; }
+      }
+      showNotice(ok ? `已为 ${ok} 件作品建立向量索引：在搜索框输入关键词试试语义搜索` : '向量服务未连接（启动 server/vector_server.py 或通过 nginx 的 /vector-api 代理）');
+    })();
   });
   $('comm-save').addEventListener('click', () => {
     setCommunityBase($<HTMLInputElement>('comm-base').value);
