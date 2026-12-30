@@ -56,6 +56,12 @@ try {
   await page.click('#seg-engine button[data-e="world"]');
   await page.waitForFunction(() => (document.getElementById('info-engine')?.textContent || '') === '世界模型' && document.getElementById('overlay').hidden, null, { timeout: 30000 }).catch(() => {});
   console.log('3 world engine:', { engine: await page.textContent('#info-engine'), count: await page.textContent('#stat-count') });
+  // 引擎：Meshy 网格（mock GLB → 采样成高斯）
+  await page.click('#seg-engine button[data-e="meshy"]');
+  await page.waitForFunction(() => (document.getElementById('info-engine')?.textContent || '').includes('Meshy'), null, { timeout: 30000 });
+  console.log('3b meshy engine:', { engine: await page.textContent('#info-engine'), count: await page.textContent('#info-count'), groups: await page.locator('details.pg').count(), glbBtn: await page.evaluate(() => !document.getElementById('btn-glb')?.hidden) });
+  await page.click('#seg-engine button[data-e="browser"]');
+  await page.waitForTimeout(800);
   await page.click('#seg-engine button[data-e="browser"]');
   await page.waitForTimeout(600);
 

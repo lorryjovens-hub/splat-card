@@ -114,6 +114,8 @@
         </section>
 
         <aside class="panel">
+          <details class="pg" open>
+            <summary>素材与 AI 作画</summary>
           <div class="control control-ai">
             <div class="control-head"><span>AI 作画 → 3D</span><b id="ig-mode">Pollinations 免费</b></div>
             <textarea id="ai-prompt" class="comm-input comm-textarea" rows="2" placeholder="描述你想要的画面，例如：暮色山谷里的玻璃小屋，萤火，电影感"></textarea>
@@ -131,6 +133,10 @@
             <div class="dz-main">拖入 / 点击选择图片</div>
             <div class="dz-sub">或直接 Ctrl/⌘+V 粘贴，支持 JPG · PNG · WebP</div>
           </label>
+          </details>
+
+          <details class="pg" open>
+            <summary>3D 生成（引擎）</summary>
 
           <div class="stats">
             <div class="stat"><span>高斯数量</span><b id="info-count">—</b></div>
@@ -163,11 +169,18 @@
               <button data-e="browser" class="on">浏览器深度</button>
               <button data-e="sharp" disabled title="启动 server/sharp_server.py 后可用">SHARP 后端</button>
               <button data-e="world" disabled title="启动世界模型后端（WORLD_CMD 或 --mock）后可用">世界模型</button>
+              <button data-e="meshy" disabled title="配置 MESHY_API_KEY 并启动 server/sharp_server.py 后可用">Meshy 网格</button>
             </div>
+            <button id="btn-glb" class="btn" type="button" hidden>下载 Meshy 网格 GLB</button>
             <div class="control-note" id="engine-note">
               浏览器深度：本地运行深度估计 + 3DGS，手机也能用。SHARP 后端：PC/GPU 上跑苹果 SHARP，单图前馈出百万级高斯。
             </div>
           </div>
+
+          </details>
+
+          <details class="pg" open>
+            <summary>视觉与氛围</summary>
 
           <div class="control">
             <div class="control-head"><span>时间</span><b id="time-val">午</b></div>
@@ -216,6 +229,8 @@
             <button id="btn-fx" class="btn toggle on" aria-pressed="true" type="button">粒子聚合消散 · 开</button>
             <div class="control-note">生成成功时洒一场粒子：从四周聚拢成画（取照片的颜色），停一瞬再化作星尘消散；关掉则直接显示卡片</div>
           </div>
+
+          </details>
 
           <div class="notice" id="notice" hidden></div>
         </aside>

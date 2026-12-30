@@ -15,6 +15,7 @@ import { createPinchFx, stageRectOf } from './pinchtake';
 import { SplatViewer, type TimeOfDay } from './viewer';
 import { loadImageGen, saveImageGen, generateImage, IMAGE_PROVIDER_LABELS, type ImageGenSettings } from './imagegen';
 import { detectWorld, runWorld } from './world';
+import { detectMeshy, runMeshy, meshToGaussians } from './meshy';
 import {
   addComment, assetUrl, communityBase, communityHealth, createPost, deletePost,
   listComments, listPosts, setCommunityBase, toggleLike,
@@ -41,7 +42,7 @@ const QUALITIES: Record<string, Quality> = {
   fine: { label: '精细', maxSide: 1024, stride: 2 },
 };
 
-type Engine = 'browser' | 'sharp' | 'world';
+type Engine = 'browser' | 'sharp' | 'world' | 'meshy';
 
 const IS_MOBILE = navigator.maxTouchPoints > 0 || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href).href;
@@ -73,6 +74,9 @@ let qualityKey: string = qParam && QUALITIES[qParam] ? qParam : IS_MOBILE ? 'fas
 let engine: Engine = params.get('engine') === 'sharp' ? 'sharp' : params.get('engine') === 'world' ? 'world' : 'browser';
 let sharpOk = false;
 let worldOk = false;
+let meshyOk = false;
+let meshyMock = false;
+let lastMeshGlb: Uint8Array | null = null;
 let depthScale = 0.32;
 let autoOn = !params.has('still');
 const forceFallback = params.has('fallback');
@@ -164,7 +168,7 @@ function updateEngineUI(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
     b.classList.toggle('on', b.dataset.e === engine);
   }
-  $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : '浏览器深度';
+  $('engine-pill-text').textContent = engine === 'sharp' ? 'SHARP 后端' : engine === 'world' ? '世界模型' : engine === 'meshy' ? 'Meshy 网格' : '浏览器深度';
 }
 
 function onDepthProgress(p: DepthProgress, myToken: number): void {
@@ -233,6 +237,20 @@ async function processBlob(file: Blob, name: string): Promise<void> {
       g = await runWorld(file, baseUrl);
       if (my !== token) return;
       engineLabel = '世界模型';
+      currentDepth = null;
+    } else if (engine === 'meshy' && meshyOk) {
+      showOverlay('Meshy 正在生成 3D 模型…', meshyMock ? 'mock 模式：验证 图→GLB→高斯 链路' : '图生 3D 网格（带贴图 GLB），通常几十秒');
+      await nextFrame();
+      const res = await runMeshy(file, baseUrl);
+      if (my !== token) return;
+      lastMeshGlb = res.glb;
+      const glbBtn = document.getElementById('btn-glb');
+      if (glbBtn) glbBtn.hidden = false;
+      showOverlay('把网格采样成高斯…', '三角网格 → 18,000 个高斯点（保留模型纹理）');
+      await nextFrame();
+      g = await meshToGaussians(res.glb, 18000);
+      if (my !== token) return;
+      engineLabel = res.mock ? 'Meshy 网格（mock）' : 'Meshy 网格';
       currentDepth = null;
     } else {
       showOverlay('正在估计深度…', '首次需要加载约 27MB 的深度模型', 0);
@@ -324,6 +342,10 @@ $('btn-png').addEventListener('click', async () => {
   const blob = await viewer.captureBlob();
   if (blob) downloadBlob(blob, `${lastName}-card.png`);
 });
+$('btn-glb').addEventListener('click', () => {
+  if (!lastMeshGlb) return;
+  downloadBlob(new Blob([lastMeshGlb as unknown as BlobPart], { type: 'model/gltf-binary' }), `${lastName}.glb`);
+});
 
 const depthRange = $<HTMLInputElement>('range-depth');
 depthRange.addEventListener('input', () => {
@@ -344,6 +366,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-quality butto
 for (const b of document.querySelectorAll<HTMLButtonElement>('#seg-engine button')) {
   b.addEventListener('click', () => {
     if (b.disabled || !b.dataset.e || b.dataset.e === engine) return;
+    if (b.dataset.e === 'meshy' && !meshyOk) return;
     engine = b.dataset.e as Engine;
     updateEngineUI();
     if (lastFile) void processBlob(lastFile, lastName);
@@ -1894,6 +1917,18 @@ async function boot(): Promise<void> {
   window.addEventListener('hashchange', router);
   router();
 
+  void detectMeshy(baseUrl).then((h) => {
+    meshyOk = h.meshy;
+    meshyMock = h.mock;
+    if (!h.meshy) return;
+    const btn = document.querySelector<HTMLButtonElement>('#seg-engine button[data-e="meshy"]');
+    if (btn) {
+      btn.disabled = false;
+      btn.title = h.mock ? 'Meshy mock（后端 --mock 模式）' : 'Meshy 图生 3D 已就绪（MESHY_API_KEY）';
+    }
+    const note = document.getElementById('engine-note');
+    if (note) note.textContent = '已检测到 Meshy 图生 3D：引擎里可选「Meshy 网格」，样张会变成带纹理的 3D 高斯卡片并可下载 GLB。' + note.textContent;
+  });
   void detectSharp(baseUrl).then((ok) => {
     sharpOk = ok;
     if (ok) {

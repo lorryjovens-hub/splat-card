@@ -1313,3 +1313,29 @@ body.playing .stage-meta, body.playing .chip-title, body.playing .chip-live { op
 .stage-loading-card { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border-radius: 18px; border: 1px solid rgba(255,255,255,.1); background: rgba(12,14,22,.7); backdrop-filter: blur(14px); }
 .stage-loading-card span { font-size: 11px; color: rgba(233,231,255,.5); }
 .stage-exit { z-index: 38; }
+
+
+/* ============ v7：面板分组（可折叠）+ Meshy 网格引擎 ============ */
+details.pg {
+  border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  overflow: hidden;
+}
+details.pg > summary {
+  cursor: pointer; list-style: none; padding: 11px 14px; font-size: 12px; font-weight: 600;
+  letter-spacing: 0.06em; color: rgba(233, 231, 255, 0.86);
+  display: flex; align-items: center; gap: 8px; user-select: none;
+}
+details.pg > summary::-webkit-details-marker { display: none; }
+details.pg > summary::before { content: '▸'; font-size: 10px; color: #9b8cff; transition: transform .2s ease; display: inline-block; }
+details.pg[open] > summary::before { transform: rotate(90deg); }
+details.pg[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+details.pg > :not(summary) { padding: 0 12px; }
+details.pg > .control, details.pg > .dropzone, details.pg > .stats { margin: 10px 0; }
+details.pg > .control { background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.07); box-shadow: none; }
+details.pg > .stats { padding: 0 12px; }
+details.pg > .notice { margin: 10px 0 12px; padding: 10px 12px; }
+details.pg > .btn { margin: 0 12px 10px; }
+@media (max-width: 900px) {
+  details.pg > summary { padding: 10px 12px; }
+}

@@ -18,6 +18,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import json
+import struct
+import time
+import urllib.request
 import shlex
 import json
 import math
@@ -79,6 +84,81 @@ def make_mock_ply(width: int = 64, height: int = 48) -> bytes:
     return bytes(out)
 
 
+def make_mock_glb() -> bytes:
+    """生成一个带顶点色的立方体 GLB（无密钥时验证 Meshy → 采样 → 高斯链路）。"""
+    pos = [-0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5,
+           -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5]
+    cols = []
+    base = [(0.95, 0.55, 0.35), (0.95, 0.75, 0.35), (0.55, 0.8, 0.95), (0.65, 0.55, 0.95),
+            (0.95, 0.45, 0.65), (0.45, 0.85, 0.65), (0.9, 0.85, 0.45), (0.75, 0.65, 0.95)]
+    for c in base:
+        cols.extend(c)
+    idx = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1,
+           1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0]
+    bin_data = struct.pack('<24f', *pos) + struct.pack('<24f', *cols) + struct.pack('<36H', *idx)
+    bin_data += b'\x00' * ((4 - len(bin_data) % 4) % 4)
+    gltf = {
+        "asset": {"version": "2.0", "generator": "splatcard-mock"},
+        "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "COLOR_0": 1}, "indices": 2}]}],
+        "buffers": [{"byteLength": len(bin_data)}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 96},
+            {"buffer": 0, "byteOffset": 96, "byteLength": 96},
+            {"buffer": 0, "byteOffset": 192, "byteLength": 72, "target": 34963},
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
+            {"bufferView": 1, "componentType": 5126, "count": 8, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5123, "count": 36, "type": "SCALAR"},
+        ],
+    }
+    j = json.dumps(gltf).encode()
+    j += b' ' * ((4 - len(j) % 4) % 4)
+    total = 12 + 8 + len(j) + 8 + len(bin_data)
+    return struct.pack('<4sII', b'glTF', 2, total) + struct.pack('<I4s', len(j), b'JSON') + j + struct.pack('<I4s', len(bin_data), b'BIN\x00') + bin_data
+
+
+def run_meshy(data: bytes, mock: bool) -> dict:
+    """调用 Meshy image-to-3d API（MESHY_API_KEY），返回 GLB base64；无密钥/--mock 时返回 mock GLB。"""
+    if mock:
+        return {"ok": True, "mock": True, "taskId": "mock-task", "glb": base64.b64encode(make_mock_glb()).decode(), "formats": ["glb"]}
+    key = os.environ.get("MESHY_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("未配置 MESHY_API_KEY：在 meshy.ai 获取 API Key 后 export MESHY_API_KEY=... 再启动后端（或 --mock 试链路）")
+    data_uri = "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    body = json.dumps({"image_url": data_uri, "should_texture": True, "enable_pbr": False}).encode()
+    req = urllib.request.Request("https://api.meshy.ai/openapi/v2/image-to-3d", data=body,
+                                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        created = json.loads(r.read().decode())
+    tid = created.get("result") or created.get("id")
+    if not tid:
+        raise RuntimeError("Meshy 未返回 task id：" + str(created)[:200])
+    deadline = time.time() + 900
+    result = None
+    while time.time() < deadline:
+        time.sleep(5)
+        req = urllib.request.Request("https://api.meshy.ai/openapi/v2/image-to-3d/" + str(tid),
+                                     headers={"Authorization": "Bearer " + key})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            st = json.loads(r.read().decode())
+        status = st.get("status")
+        if status == "SUCCEEDED":
+            result = st
+            break
+        if status in ("FAILED", "CANCELED"):
+            raise RuntimeError("Meshy 任务失败：" + str(st.get("task_error") or status))
+    if result is None:
+        raise RuntimeError("Meshy 生成超时（15 分钟）")
+    urls = result.get("model_urls") or {}
+    glb_url = urls.get("glb")
+    if not glb_url:
+        raise RuntimeError("Meshy 结果没有 GLB 地址：" + str(list(urls.keys())))
+    with urllib.request.urlopen(glb_url, timeout=180) as r:
+        glb = r.read()
+    return {"ok": True, "mock": False, "taskId": tid, "glb": base64.b64encode(glb).decode(), "formats": list(urls.keys())}
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SplatCardSharp/0.1"
     sharp_repo: Path
@@ -118,6 +198,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._json(200, {"ok": True, "sharp": True, "device": self.device, "mock": self.mock})
             return
+        if path == "/api/meshy/health":
+            self._json(200, {
+                "ok": True,
+                "meshy": bool(self.mock or os.environ.get("MESHY_API_KEY")),
+                "mock": self.mock,
+                "hasKey": bool(os.environ.get("MESHY_API_KEY")),
+            })
+            return
         if path == "/api/world/health":
             self._json(200, {
                 "ok": True,
@@ -127,13 +215,13 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         if path in ("/", "/api"):
-            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp", "/api/world/health", "/api/world"]})
+            self._json(200, {"name": "SplatCard SHARP backend", "endpoints": ["/api/health", "/api/sharp", "/api/world/health", "/api/world", "/api/meshy/health", "/api/meshy"]})
             return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?")[0]
-        if path not in ("/api/sharp", "/api/world"):
+        if path not in ("/api/sharp", "/api/world", "/api/meshy"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -150,6 +238,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/world":
                 self._bytes(200, self.run_world(data))
+                return
+            if path == "/api/meshy":
+                self._json(200, run_meshy(data, self.mock))
                 return
             if self.mock:
                 self._bytes(200, make_mock_ply())

@@ -19,6 +19,12 @@
 
 > 按 LAAP 统一身份协议：一个账号 = 一个 LAAPer = 一个记忆大脑；每台设备是它的一具身体。未来头显/手机接入时，可用 `deviceIdentity.activateDevice` 把设备登记成一具身体。
 
+## v7：Meshy 图片转 3D 引擎 + 面板折叠分组
+
+- 新增第四种引擎 **Meshy 网格**：后端 `POST /api/meshy` 代理 Meshy Image-to-3D（`MESHY_API_KEY`，`--mock` 可跑通链路），前端把返回的 GLB 网格采样成 18,000 个高斯点（保留贴图/顶点色）交给我们的卡片渲染，并可下载 GLB（`#btn-glb`）
+- 右侧面板重排为三组可折叠卡片（素材与 AI 作画 / 3D 生成（引擎）/ 视觉与氛围），手机滚动更短
+- 详见 [`docs/MESHY.md`](docs/MESHY.md)
+
 ## v6：深度融合——直接改在 Mineradio 上
 
 - **实时 3D 卡片进舞台**：进入「舞台」时，主应用的 WebGL 3D 高斯画布被**真正搬进 Mineradio 的 iframe 文档**（`adoptCanvasIntoStage`），实时渲染在它的粒子/歌词舞台之上（不是截图）；退出舞台时搬回原位
@@ -215,6 +221,7 @@ src/music.ts          本地生成式配乐（WebAudio 合成 + AnalyserNode）
 src/visualizer.ts     环形频谱视觉（48 根对数分箱）
 src/lyrics.ts         本地 AI 歌词生成（按风格/标题确定性 8 行 + 时间轴）
 src/shelf.ts          3D 歌单架（环形封面、拖拽旋转、点中心播放）
+src/meshy.ts          Meshy 图生 3D：客户端 + GLB 解析 + 网格采样成高斯
 src/demo.ts           程序生成的示例图「暮色山谷」
 server/sharp_server.py  可选 SHARP 后端（标准库 http.server + sharp predict）
 docs/VR_PICO_META.md  PICO / Meta 硬件生态与 SDK 集成调研
@@ -223,6 +230,7 @@ docs/PLAYS.md         6 个新玩法说明（点云捏取 / 一图三时 / 活�
 docs/V2.md            v2 说明（AI 生图、世界模型调研与接法、社区、多页架构）
 docs/MINERADIO_ANALYSIS.md  Mineradio UI/动效/粒子分析与借鉴方式
 docs/V5_STAGE.md      v5 Mineradio 舞台集成说明（iframe / 桥接协议 / 面板功能 / 许可）
+docs/MESHY.md         v7 Meshy 图生 3D 集成 + 面板分组说明
 scripts/fetch-model.mjs 下载深度模型（hf-mirror → huggingface.co）
 scripts/fetch-mediapipe.mjs 下载 MediaPipe 手势 bundle/wasm/模型到 public/models/mediapipe
 scripts/e2e.mjs       无头浏览器端到端（桌面 + 手机视口）
